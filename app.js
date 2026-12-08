@@ -9,7 +9,7 @@ const form = document.querySelector('#entry');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const actions = pingOnly ? [['ping','Проверка подключения']] : [
   ['shift_start','Начать смену'],['incident','Новое нарушение'],['note','Быстрая заметка'],
-  ['check','Результат проверки'],['inventory_check','Проверить товар'],['inventory_help','Список товаров'],['task','Новая задача'],['task_assign','Назначить задачу'],['employee_add','Добавить сотрудника'],['communication','Передать замечание'],
+  ['check','Результат проверки'],['inventory_check','Проверить товар'],['inventory_find','Найти товар'],['inventory_help','Как открыть список'],['task','Новая задача'],['task_assign','Назначить задачу'],['employee_add','Добавить сотрудника'],['communication','Передать замечание'],
   ['metric','Измерение'],['audit','Первичный аудит / уточнение'],['task_update','Изменить задачу'],
   ['incident_update','Изменить нарушение'],['reserve_review','Ревизия резервов'],
   ['zone_add','Добавить зону'],['zone_observe','Проверить зону'],
@@ -19,7 +19,7 @@ const actions = pingOnly ? [['ping','Проверка подключения']] 
 let schema = {metrics:[],checks:[]};
 const actionInfo = {
   shift_start:['◷','Начало смены'],incident:['◇','Зафиксировать факт'],note:['✎','Записать за секунды'],
-  check:['✓','Отметить результат'],inventory_check:['▤','База и факт'],inventory_help:['⌕','Команды поиска'],
+  check:['✓','Отметить результат'],inventory_check:['▤','База и факт'],inventory_find:['⌕','Название, бренд или №'],inventory_help:['⌕','Список придёт в чат'],
   task:['＋','Назначить и поставить срок'],task_assign:['↗','Выбрать исполнителя'],employee_add:['♙','Псевдоним и роль'],
   communication:['↗','Подготовить сообщение'],metric:['▥','Сохранить значение'],audit:['◫','Заполнить позже'],
   task_update:['✓','Статус и результат'],incident_update:['◇','Изменить статус'],reserve_review:['▦','Отметить состояние'],
@@ -27,6 +27,7 @@ const actionInfo = {
   backup:['▣','Копия на компьютере'],import_help:['⇩','Как отправить Excel']
 };
 const quickKeys=['incident','task','note','communication'];
+let previousView='home';
 const field = (name,label,kind='text',extra='') => `<label class="field"><span>${escapeHtml(label)}</span>${kind==='textarea'?`<textarea name="${name}" ${extra}></textarea>`:`<input name="${name}" type="${kind}" ${extra}>`}</label>`;
 const choice = (name,label,items) => `<label class="field"><span>${escapeHtml(label)}</span><select name="${name}">${items.map(([value,text])=>`<option value="${escapeHtml(value)}">${escapeHtml(text)}</option>`).join('')}</select></label>`;
 const severity = [['medium','Средняя'],['high','Высокая'],['critical','Критическая'],['low','Низкая']];
@@ -46,8 +47,9 @@ function render(){
   if(action==='task_assign') html = '<p class="hint">ID задачи — в /tasks, ID сотрудника — в /employees. В чате /tasks можно назначить кнопками.</p>'+field('task_id','ID задачи','number','min="1" required')+field('employee_id','ID сотрудника','number','min="1" required');
   if(action==='communication') html = choice('recipient','Кому',[['Старший смены','Старший смены'],['Мерчендайзер','Мерчендайзер'],['Универсал','Универсал'],['Специалист 1С','Специалист 1С'],['Другой ответственный','Другой ответственный']])+field('recipient_alias','Псевдоним конкретного сотрудника, если нужен','text','maxlength="80"')+field('incident_id','№ связанного отклонения','number','min="1"')+field('content','Что передано','textarea','required maxlength="2000"')+field('response','Полученный ответ','textarea','maxlength="1000"')+field('decision','Решение','textarea','maxlength="1000"')+field('next_action','Следующее действие');
   if(action==='check') html = choice('code','Пункт проверки',schema.checks)+choice('status','Результат',statuses)+field('note','Примечание','textarea','maxlength="1000"');
-  if(action==='inventory_check') html = '<p class="hint">ID позиции посмотрите через /inventory_find название, бренд или № из Excel. База и факт сохраняются со временем проверки.</p>'+`<div class="grid">${field('line_id','ID позиции из бота','number','min="1" required')}${field('actual_qty','Факт','number','min="0" step="any" required')}</div>`+`<div class="grid">${field('expected_qty','База, если нужно исправить','number','min="0" step="any"')}${field('expiry_date','Срок годности','date')}</div>`+field('checked_at','Время проверки','datetime-local')+field('note','Наблюдение','textarea','maxlength="500"');
-  if(action==='inventory_help'){html='<p class="hint">Отправьте разрешённый Excel боту как документ и выберите «Ревизия товаров». После подтверждения ищите позицию через /inventory_find название, бренд или № из Excel. /inventory_errors — ошибки, /inventory_pending — непроверенные.</p>';submit.classList.add('hidden')}
+  if(action==='inventory_check') html = '<p class="hint">Нажмите «Ревизия» → «Найти товар». Бот пришлёт строку с внутренним ID. База и факт сохраняются со временем проверки.</p>'+`<div class="grid">${field('line_id','ID позиции из ответа бота','number','min="1" required')}${field('actual_qty','Факт','number','min="0" step="any" required')}</div>`+`<div class="grid">${field('expected_qty','База, если нужно исправить','number','step="any"')}${field('expiry_date','Срок годности','date')}</div>`+field('checked_at','Время проверки','datetime-local')+field('note','Наблюдение','textarea','maxlength="500"');
+  if(action==='inventory_find'){html=field('query','Название, бренд или № из Excel','search','required maxlength="100" placeholder="Например: 7"')+'<p class="hint">Результаты придут сообщением от бота в этот чат.</p>';submit.textContent='Найти в ревизии'}
+  if(action==='inventory_help'){html='<p class="hint">На вкладке «Ревизия» есть кнопки списка, непроверенных позиций, ошибок и поиска. Ответ придёт в чат бота. Для загрузки отправьте разрешённый Excel боту как документ и выберите «Ревизия товаров».</p>';submit.classList.add('hidden')}
   if(action==='metric') html = choice('code','Показатель',schema.metrics)+choice('certainty','Достоверность',certainty.filter(x=>x[0]!=='not_applicable'))+field('value','Значение','number','min="0" step="any"')+field('note','Источник и ограничение');
   if(action==='audit') html = `<p class="hint">Заполните только известные показатели. Остальные останутся «Не проверено».</p><label class="check"><input type="checkbox" name="correction"> Это уточнение ранее сохранённого аудита</label>`+schema.metrics.map(([code,label])=>`<div class="audit-row" data-code="${escapeHtml(code)}"><strong>${escapeHtml(label)}</strong><div class="grid">${choice('certainty_'+code,'Достоверность',certainty)}${field('value_'+code,'Значение','number','min="0" step="any"')}</div></div>`).join('');
   if(action==='task_update') html = field('id','№ задачи','number','min="1" required')+choice('status','Статус',[['in_progress','В работе'],['waiting','Ожидает решения'],['open','Открыта'],['done','Выполнена']])+field('result','Результат при завершении','textarea');
@@ -81,30 +83,39 @@ function payloadFor(action,data){
   if(action==='incident_update'&&['resolved','closed_without_fix'].includes(payload.status)&&!String(payload.result||'').trim()) throw Error('Для закрытия нарушения укажите результат.');
   return payload;
 }
-form.addEventListener('submit',event=>{
-  event.preventDefault();
+function sendPayload(payload){
   try{
+    if(submit.disabled)return;
     if(!insideTelegram) throw Error('Откройте эту форму кнопкой в личном чате бота.');
-    const payload=payloadFor(actionSelect.value,new FormData(form));
     const serialized=JSON.stringify(payload);
     if(new TextEncoder().encode(serialized).length>4096) throw Error('Форма длиннее лимита Telegram. Сократите текст.');
     submit.disabled=true;
+    notice.textContent='Запрос отправляется боту. Ответ появится в личном чате.';
     tg.sendData(serialized);
   }catch(error){notice.textContent=error.message;notice.scrollIntoView({behavior:'smooth'});submit.disabled=false}
+}
+form.addEventListener('submit',event=>{
+  event.preventDefault();
+  try{sendPayload(payloadFor(actionSelect.value,new FormData(form)))}
+  catch(error){notice.textContent=error.message;notice.scrollIntoView({behavior:'smooth'})}
 });
 async function init(){
   if(insideTelegram){tg.ready();tg.expand()}
   actionSelect.innerHTML=actions.map(([key,title])=>`<option value="${key}">${escapeHtml(title)}</option>`).join('');
   const card=(key,kind)=>{const title=actions.find(([id])=>id===key)?.[1]||key;const [symbol,hint]=actionInfo[key]||['•','Открыть форму'];return kind==='quick'?`<button class="quick-card" type="button" data-action="${key}"><span class="symbol" aria-hidden="true">${symbol}</span><span><strong>${escapeHtml(title)}</strong><small>${escapeHtml(hint)}</small></span></button>`:`<button class="list-action" type="button" data-action="${key}"><span class="symbol" aria-hidden="true">${symbol}</span><span><strong>${escapeHtml(title)}</strong><small>${escapeHtml(hint)}</small></span><span class="arrow" aria-hidden="true">›</span></button>`};
   document.querySelector('#quick-actions').innerHTML=quickKeys.map(key=>card(key,'quick')).join('');
-  document.querySelector('#action-list').innerHTML=actions.filter(([key])=>!quickKeys.includes(key)).map(([key])=>card(key,'list')).join('');
+  document.querySelector('#action-list').innerHTML=actions.filter(([key])=>!quickKeys.includes(key)).map(([key])=>card(key,'quick')).join('');
   try{const response=await fetch('./schema.json');if(!response.ok)throw Error('Не удалось загрузить список проверок');schema=await response.json();render();notice.textContent=pingOnly?'Проверка связи с ботом. Рабочие данные не отправляются.':insideTelegram?'Готово к работе · записи сохраняются через бота на домашнем компьютере':'Предпросмотр. Для отправки откройте форму кнопкой в личном чате бота.';if(pingOnly){openAction('ping');document.querySelector('.bottom-nav').classList.add('hidden')}}
   catch(error){notice.textContent=error.message;submit.disabled=true}
 }
 actionSelect.addEventListener('change',render);
-function showView(view){for(const id of ['home','form','guide'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
-function openAction(key){actionSelect.value=key;render();document.querySelector('#action-title').textContent=actions.find(([id])=>id===key)?.[1]||'Действие';document.querySelector('#action-subtitle').textContent=actionInfo[key]?.[1]||'Проверьте данные перед отправкой.';showView('form')}
-document.addEventListener('click',event=>{const action=event.target.closest('[data-action]');if(action)openAction(action.dataset.action)});
-document.querySelector('#back-home').addEventListener('click',()=>showView('home'));
-document.querySelectorAll('.bottom-nav button').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.view==='guide')showView('guide');else{showView('home');if(button.dataset.view==='actions'){button.classList.add('active');document.querySelector('.bottom-nav button[data-view="home"]').classList.remove('active');document.querySelector('#action-list').scrollIntoView({behavior:'smooth'})}}}));
+function showView(view){for(const id of ['home','inventory','form','guide'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
+function openAction(key){previousView=document.querySelector('#inventory-view').classList.contains('hidden')?'home':'inventory';actionSelect.value=key;render();document.querySelector('#action-title').textContent=actions.find(([id])=>id===key)?.[1]||'Действие';document.querySelector('#action-subtitle').textContent=actionInfo[key]?.[1]||'Проверьте данные перед отправкой.';showView('form')}
+document.addEventListener('click',event=>{
+  const command=event.target.closest('[data-send-action]');
+  if(command){sendPayload({action:command.dataset.sendAction,request_id:crypto.randomUUID()});return}
+  const action=event.target.closest('[data-action]');if(action)openAction(action.dataset.action)
+});
+document.querySelector('#back-home').addEventListener('click',()=>showView(previousView));
+document.querySelectorAll('.bottom-nav button').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.view==='guide'||button.dataset.view==='inventory')showView(button.dataset.view);else{showView('home');if(button.dataset.view==='actions'){button.classList.add('active');document.querySelector('.bottom-nav button[data-view="home"]').classList.remove('active');document.querySelector('#action-list').scrollIntoView({behavior:'smooth'})}}}));
 init();
