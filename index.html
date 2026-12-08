@@ -6,13 +6,14 @@
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='27' font-family='Arial' font-weight='bold' fill='white'%3EKC%3C/text%3E%3C/svg%3E">
   <title>KC Control · Telegram</title>
-  <link rel="stylesheet" href="./style.css?v=20261208-rechecks">
+  <link rel="stylesheet" href="./style.css?v=20261208-drafts">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <script src="./scan-review.js?v=1" defer></script>
   <script src="./reconciliation.js?v=1" defer></script>
   <script src="./import-update.js?v=1" defer></script>
   <script src="./recheck.js?v=1" defer></script>
-  <script src="./app.js?v=20261208-rechecks" defer></script>
+  <script src="./drafts.js?v=1" defer></script>
+  <script src="./app.js?v=20261208-drafts" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -33,6 +34,7 @@
         <button class="quick-card" type="button" data-operation="movements"><span class="symbol" aria-hidden="true">↗</span><span><strong>Перемещения</strong><small>Проверка реквизитов</small></span></button>
       </div>
       <div class="page-actions"><button type="button" data-open-updates>Изменения после выгрузок</button></div>
+      <div class="page-actions"><button type="button" data-open-drafts>Черновики</button></div>
       <div class="section-head"><h2>Все действия</h2><p>Данные сохраняются на домашнем компьютере</p></div>
       <div class="action-list" id="action-list"></div>
     </section>
@@ -52,7 +54,12 @@
       <div id="operations-filters" class="page-actions"></div>
       <div id="operations-list" aria-live="polite"></div>
     </section>
-    <section id="form-view" class="view hidden"><button id="back-home" class="back-button" type="button">← Назад</button><div class="form-heading"><span class="eyebrow">НОВАЯ ЗАПИСЬ</span><h2 id="action-title">Действие</h2><p id="action-subtitle">Проверьте данные перед отправкой.</p></div><label class="hidden">Действие<select id="action" aria-label="Действие"></select></label><form id="entry"><div id="fields"></div><button id="submit" type="submit">Подтвердить</button></form></section>
+    <section id="drafts-view" class="view hidden">
+      <div class="section-head"><h2>Черновики</h2><p>Записи на этом устройстве и подтверждения от сервера.</p></div>
+      <div class="page-actions"><button type="button" data-open-drafts>Обновить статус</button></div>
+      <div id="draft-list" aria-live="polite"></div>
+    </section>
+    <section id="form-view" class="view hidden"><button id="back-home" class="back-button" type="button">← Назад</button><div class="form-heading"><span class="eyebrow">НОВАЯ ЗАПИСЬ</span><h2 id="action-title">Действие</h2><p id="action-subtitle">Проверьте данные перед отправкой.</p></div><label class="hidden">Действие<select id="action" aria-label="Действие"></select></label><form id="entry"><div id="fields"></div><button id="submit" type="submit">Подтвердить</button></form><p class="hint" id="local-draft-status" role="status"></p><div class="page-actions"><button type="button" data-open-drafts>Черновики</button></div></section>
     <section id="guide-view" class="view hidden"><div class="section-head"><h2>Работа в KC Control</h2></div>
       <div class="guide-card"><strong>Ревизия товаров</strong><p>Выберите список или файл. Откройте карточку товара и внесите результат физической проверки.</p></div>
       <div class="guide-card"><strong>Смена и задачи</strong><p>Откройте «Действия», чтобы начать смену, добавить замечание или назначить задачу.</p></div>

@@ -33,3 +33,5 @@
 .update-item{margin-top:10px}
 .recheck-panel{border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}
 .recheck-panel p{margin:5px 0}
+#draft-list{margin-top:12px}
+#local-draft-status:empty{display:none}

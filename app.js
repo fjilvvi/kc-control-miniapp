@@ -11,13 +11,19 @@ let currentInventory = {sessionId:null,group:'attention',search:'',page:1};
 let inventoryRequest = 0;
 let visibleInventoryIds=[];
 let pendingAction=null;
+let draftVault=null;
+let activeDraft=null;
 let uploadPreview = null;
 let reviewedScan = null;
 const initData = tg?.initData || '';
-async function liveRequest(path, body={}){
-  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':initData},body:JSON.stringify(body),cache:'no-store'});
+async function liveRequest(path, body={}, signal){
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':initData},body:JSON.stringify(body),cache:'no-store',signal});
   const data=await response.json();
-  if(!response.ok)throw Error(data.detail||data.error||'Нет связи с домашним компьютером');
+  if(!response.ok){
+    const error=Error(data.detail||data.error||'Нет связи с домашним компьютером');
+    error.status=response.status;
+    throw error;
+  }
   return data;
 }
 const actions = [
@@ -520,19 +526,117 @@ async function showToday(){
   }catch(error){box.textContent=error.message}
 }
 
+function draftStatus(message){
+  document.querySelector('#local-draft-status').textContent=message;
+}
+
+function lockDraftForm(locked){
+  fields.querySelectorAll('input,select,textarea').forEach(input=>{input.disabled=locked});
+  submit.textContent=locked?'Проверить отправку':'Подтвердить';
+}
+
+function editingDraft(action){
+  if(activeDraft?.action===action&&activeDraft.status==='editing')return activeDraft;
+  return {id:crypto.randomUUID(),action,status:'editing'};
+}
+
+function captureDraft(event){
+  const action=actionSelect.value;
+  if(!draftVault||submit.disabled||!DRAFT_FIELDS[action]?.includes(event.target.name)||activeDraft?.status==='pending')return;
+  const record={...editingDraft(action),fields:draftFormValues(action,form),updatedAt:Date.now()};
+  if(action==='inventory_check'&&event.target.name==='actual_qty'){
+    record.observedAt=record.fields.actual_qty?new Date().toISOString():null;
+  }
+  activeDraft=record;
+  draftVault.save(record).then(()=>{
+    if(activeDraft===record)draftStatus('Черновик сохранён на устройстве.');
+  }).catch(error=>{
+    if(activeDraft===record)draftStatus('Не удалось сохранить черновик. '+error.message);
+  });
+}
+
+form.addEventListener('input',captureDraft);
+form.addEventListener('change',captureDraft);
+
+function statusRequest(requestIds){
+  return liveRequest('./api/drafts/status',{request_ids:requestIds},AbortSignal.timeout(8000));
+}
+
+async function saveDraftReceipt(record){
+  const receipt={id:record.id,action:record.action,requestId:record.requestId,status:'sent',updatedAt:Date.now()};
+  if(activeDraft?.id===record.id)activeDraft=null;
+  try{await draftVault.save(receipt)}
+  catch{draftStatus('Сервер принял запись. Статус черновика обновится после повторной сверки.');return}
+  draftStatus('Принято сервером.');
+}
+
+async function transmitDraft(record,payload){
+  if(record.status==='pending'){
+    const response=await statusRequest([record.requestId]);
+    const remote=response.statuses[record.requestId];
+    if(remote==='done'){
+      await saveDraftReceipt(record);
+      return {message:'Запись уже принята сервером.'};
+    }
+    if(remote!=='missing')throw Error('Сервер ещё не подтвердил результат. Проверьте статус позже.');
+    payload=record.payload;
+  }else{
+    record={...record,payload,requestId:payload.request_id,status:'pending',updatedAt:Date.now()};
+    if(activeDraft?.id===record.id){activeDraft=record;lockDraftForm(true)}
+    try{await draftVault.save(record)}
+    catch(error){draftStatus('Черновик сохранён только в открытой форме. '+error.message)}
+  }
+  try{
+    const result=await liveRequest('./api/action',payload,AbortSignal.timeout(15000));
+    await saveDraftReceipt(record);
+    return result;
+  }catch(error){
+    if([400,403,413].includes(error.status)){
+      const editable={id:record.id,action:record.action,fields:record.fields,observedAt:record.observedAt,
+        status:'editing',updatedAt:Date.now()};
+      if(activeDraft?.id===record.id){activeDraft=editable;lockDraftForm(false)}
+      try{await draftVault.save(editable,{allowEditing:true})}catch{}
+    }else{
+      draftStatus('Отправка не подтверждена. Проверьте статус в разделе «Черновики».');
+      if(!error.status)throw Error('Связь прервалась. Проверьте статус запроса перед повтором.');
+    }
+    throw error;
+  }
+}
+
 async function sendPayload(payload){
   const {request_id,...fieldsForRetry}=payload;
   const signature=JSON.stringify(fieldsForRetry);
-  if(pendingAction?.signature===signature)payload.request_id=pendingAction.requestId;
-  pendingAction={signature,requestId:payload.request_id};
-  const result=await liveRequest('./api/action',payload);
-  pendingAction=null;
+  const generation=actionGeneration;
+  let result;
+  if(draftVault&&DRAFT_FIELDS[payload.action]){
+    if(activeDraft?.status==='pending'){
+      result=await transmitDraft(activeDraft,activeDraft.payload);
+    }else{
+      const record={...editingDraft(payload.action),fields:draftFormValues(payload.action,form),updatedAt:Date.now()};
+      if(payload.action==='inventory_check'&&!payload.checked_at){
+        payload.checked_at=record.observedAt||new Date().toISOString();
+      }
+      activeDraft=record;
+      result=await transmitDraft(record,payload);
+    }
+  }else{
+    if(pendingAction?.signature===signature)payload.request_id=pendingAction.requestId;
+    pendingAction={signature,requestId:payload.request_id};
+    result=await liveRequest('./api/action',payload);
+    pendingAction=null;
+  }
+  if(generation!==actionGeneration||document.querySelector('#form-view').classList.contains('hidden'))return;
   if(['inventory_check','inventory_bind_barcode','inventory_schedule_recheck','inventory_confirm_recheck'].includes(payload.action)){
     showView('inventory');
     await showInventoryDetail(Number(payload.line_id));
   }
   if(payload.action==='task'&&payload.incident_id)await showToday();
   notice.textContent=result.message;
+  if(draftVault&&DRAFT_FIELDS[payload.action]){
+    lockDraftForm(false);
+    submit.classList.add('hidden');
+  }
   if(payload.action==='communication'){
     const copy=document.createElement('button');
     copy.type='button';
@@ -547,13 +651,83 @@ async function sendPayload(payload){
     fields.append(copy);
   }
 }
+let draftViewGeneration=0;
+async function showDrafts(){
+  const generation=++draftViewGeneration;
+  const list=document.querySelector('#draft-list');
+  showView('drafts');
+  if(!draftVault){list.textContent='Хранилище черновиков недоступно в этом сеансе.';return}
+  list.textContent='Проверяем черновики…';
+  try{
+    const data=await draftVault.list();
+    const waiting=data.entries.filter(record=>record.status==='pending');
+    let remote={};
+    if(waiting.length){
+      try{remote=(await statusRequest(waiting.map(entry=>entry.requestId))).statuses}catch{}
+    }
+    if(generation!==draftViewGeneration)return;
+    list.innerHTML=data.unreadable?'<p class="hint">Часть черновиков пока не удалось открыть.</p>':'';
+    for(const entry of data.entries){
+      const state=remote[entry.requestId];
+      if(entry.status==='pending'&&state==='done'){
+        await saveDraftReceipt(entry);
+        entry.status='sent';
+        delete entry.fields;
+      }
+      const detail=entry.fields?.title||entry.fields?.content||(
+        entry.fields?.line_id?`Позиция №${entry.fields.line_id}`:''
+      );
+      const description=entry.status==='sent'?'Принято сервером':entry.status==='editing'?'Черновик на устройстве':
+        state==='missing'?'Сервер пока не получил запрос':state==='processing'?'Сервер проверяет результат':'Статус отправки пока неизвестен';
+      const card=document.createElement('article');
+      card.className='item-card';
+      card.innerHTML=`<div class="item-head"><strong>${escapeHtml(DRAFT_TITLES[entry.action]||'Запись')}</strong>
+        <span>${escapeHtml(description)}</span></div>
+        ${detail?`<p>${escapeHtml(detail.slice(0,120))}</p>`:''}
+        <p class="hint">${escapeHtml(new Date(entry.updatedAt).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}))}</p>
+        <div class="page-actions"></div>`;
+      const actions=card.querySelector('.page-actions');
+      const button=(label,action)=>{
+        const element=document.createElement('button');
+        element.type='button';
+        element.textContent=label;
+        element.onclick=async()=>{
+          element.disabled=true;
+          try{await action()}catch(error){notice.textContent=error.message}
+          finally{element.disabled=false}
+        };
+        actions.append(element);
+      };
+      if(entry.status==='editing')button('Продолжить',async()=>{
+        await openAction(entry.action,null,entry.fields||{},{resumeDraft:true});
+        activeDraft=entry;
+        draftStatus('Черновик восстановлен.');
+      });
+      if(entry.status==='pending'&&state==='missing')button('Повторить отправку',async()=>{
+        const result=await transmitDraft(entry,entry.payload);
+        notice.textContent=result.message;
+        await showDrafts();
+      });
+      if(entry.status==='editing'||entry.status==='sent')button('Убрать',async()=>{
+        await draftVault.remove(entry.id);
+        await showDrafts();
+      });
+      list.append(card);
+    }
+    if(!data.entries.length&&!data.unreadable)list.innerHTML='<div class="guide-card">Черновиков пока нет.</div>';
+  }catch(error){if(generation===draftViewGeneration)list.textContent=error.message}
+}
 form.addEventListener('submit',event=>{
   event.preventDefault();
-  if(!liveMode||submit.disabled)return;
+  if(!liveMode||submit.disabled||submit.classList.contains('hidden'))return;
   submit.disabled=true;
   (async()=>{
     try{
       const action=actionSelect.value;
+      if(activeDraft?.status==='pending'){
+        await sendPayload(activeDraft.payload);
+        return;
+      }
       if(action==='inventory_find'){
         showView('inventory');await showInventory('all',String(new FormData(form).get('query')||'').trim(),1);
       }else if(action==='inventory_barcode')await lookupBarcode(String(new FormData(form).get('code')||'').trim());
@@ -612,6 +786,9 @@ async function connectMiniApp(){
     if(!response.ok)throw Error('Не удалось загрузить список проверок');
     schema=await response.json();
     liveMode=true;
+    try {
+      draftVault=await openDraftVault(await liveRequest('./api/drafts/session',{},AbortSignal.timeout(6000)));
+    }catch{draftVault=null}
     gate.classList.add('hidden');
     document.querySelector('.bottom-nav').classList.remove('hidden');
     showView('home');
@@ -624,12 +801,14 @@ async function connectMiniApp(){
 }
 document.querySelector('#retry-connection').addEventListener('click',connectMiniApp);
 actionSelect.addEventListener('change',render);
-function showView(view){if(view!=='form')stopBarcodeCamera();for(const id of ['home','inventory','form','guide','operations','today','updates'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
+function showView(view){if(view!=='form')stopBarcodeCamera();for(const id of ['home','inventory','form','guide','operations','today','updates','drafts'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
 let actionGeneration=0;
-async function openAction(key,line=null,preset={}){
+async function openAction(key,line=null,preset={},options={}){
   stopBarcodeCamera();
+  activeDraft=null;
+  draftStatus(DRAFT_FIELDS[key]&&!draftVault?'Черновики в этом сеансе недоступны.':'');
   const generation=++actionGeneration;
-  previousView=['inventory','today','operations','updates'].find(view=>!document.querySelector(`#${view}-view`).classList.contains('hidden'))||'home';
+  previousView=['inventory','today','operations','updates','drafts'].find(view=>!document.querySelector(`#${view}-view`).classList.contains('hidden'))||'home';
   if(key==='import_help'){uploadPreview=null;reviewedScan=null;}
   const contextualTitles={inventory_bind_barcode:'Указать штрихкод',
     inventory_schedule_recheck:'Повторная проверка',inventory_confirm_recheck:'Подтверждение устранения'};
@@ -649,13 +828,13 @@ async function openAction(key,line=null,preset={}){
         if(generation!==actionGeneration)return;
         reserveChoices=result.rows;
       }else{
-        const result=await liveRequest('./api/directory');
+        const result=await liveRequest('./api/directory',{},AbortSignal.timeout(6000));
         if(generation!==actionGeneration)return;
         directories=result;
       }
     }catch(error){
-      if(generation===actionGeneration)fields.textContent=error.message;
-      return;
+      if(generation!==actionGeneration)return;
+      if(!options.resumeDraft){fields.textContent=error.message;return}
     }
   }
   submit.disabled=false;
@@ -686,6 +865,7 @@ async function openAction(key,line=null,preset={}){
   }
 }
 document.addEventListener('click',event=>{
+  if(event.target.closest('[data-open-drafts]')&&liveMode){showDrafts();return}
   if(event.target.closest('[data-open-updates]')&&liveMode){showUpdatesIndex();return}
   if(event.target.closest('[data-open-today]')&&liveMode){showToday();return}
   const bindBarcode=event.target.closest('[data-bind-barcode]');
