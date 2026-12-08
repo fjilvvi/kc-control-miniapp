@@ -7,8 +7,10 @@ const notice = document.querySelector('#notice');
 const form = document.querySelector('#entry');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 let liveMode = false;
-let currentInventory = {group:'attention',search:'',page:1};
+let currentInventory = {sessionId:null,group:'attention',search:'',page:1};
+let inventoryRequest = 0;
 let uploadPreview = null;
+let reviewedScan = null;
 const initData = tg?.initData || '';
 async function liveRequest(path, body={}){
   const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':initData},body:JSON.stringify(body),cache:'no-store'});
@@ -23,7 +25,7 @@ const actions = [
   ['incident_update','Изменить нарушение'],['reserve_review','Ревизия резервов'],
   ['zone_add','Добавить зону'],['zone_observe','Проверить зону'],
   ['shift_finish','Завершить смену'],['backup','Создать локальную копию'],
-  ['import_help','Загрузить ревизию'],['summary','Сводка и отчёты']
+  ['import_help','Загрузить ревизию'],['inventory_scan','Распознать скан'],['summary','Сводка и отчёты']
 ];
 let schema = {metrics:[],checks:[]};
 const actionInfo = {
@@ -33,7 +35,7 @@ const actionInfo = {
   communication:['↗','Подготовить сообщение'],metric:['▥','Сохранить значение'],audit:['◫','Заполнить позже'],
   task_update:['✓','Статус и результат'],incident_update:['◇','Изменить статус'],reserve_review:['▦','Отметить состояние'],
   zone_add:['▧','Добавить участок'],zone_observe:['▧','Записать осмотр'],shift_finish:['◷','Подвести итоги'],
-  backup:['▣','Копия на компьютере'],import_help:['⇩','Выбрать файл'],summary:['▥','Смена и итоги недели']
+  backup:['▣','Копия на компьютере'],import_help:['⇩','Выбрать файл'],inventory_scan:['⇩','Фото или скан списка ревизии'],summary:['▥','Смена и итоги недели']
 };
 const quickKeys=['incident','task','note','communication'];
 let previousView='home';
@@ -76,8 +78,18 @@ function render(){
   if(action==='shift_finish') html = field('note','Итоговая заметка','textarea','maxlength="1000"');
   if(action==='backup') html = '<p class="hint">Копия сохранится только на домашнем компьютере. База не отправляется через Telegram.</p>';
   if(action==='import_help'){
-    html=field('file','Файл ревизии','file','accept=".xlsx,.xls,.csv,.tsv,.json,.pdf" required')+'<div id="upload-preview"></div>';
+    html=(reviewedScan
+      ? `<p class="hint">Проверенный скан · ${escapeHtml(reviewedScan.name)}</p>`
+      : field('file','Файл ревизии','file','accept=".xlsx,.xls,.csv,.tsv,.json,.pdf" required'))
+      +'<div id="upload-preview"></div>';
     submit.textContent='Проверить файл';
+  }
+  if(action==='inventory_scan'){
+    html='<p class="hint">PDF, PNG или JPEG до 12 МБ. Используйте ровный снимок таблицы с видимой сеткой.</p>'
+      +field('file','Скан списка ревизии','file','accept=".pdf,.png,.jpeg,.jpg" required')
+      +'<div id="scan-page" hidden>'+field('page','Страница PDF','number','min="1" max="30" value="1" required')+'</div>'
+      +'<div id="scan-review"></div>';
+    submit.textContent='Распознать';
   }
   if(action==='summary'){
     html=choice('kind','Период',[['status','Сейчас'],['report','Последняя смена'],['week','Неделя']])+'<pre id="summary-result" class="summary-result hidden"></pre>';
@@ -111,48 +123,111 @@ function payloadFor(action,data){
 const inventoryStatus={unchecked:'Не проверено',match:'Совпало',shortage:'Недостача',surplus:'Излишек',needs_data:'Нет базы'};
 async function showInventory(group='all',search='',page=1){
   if(!liveMode)return;
-  currentInventory={group,search,page};
+  currentInventory={...currentInventory,group,search,page};
+  const requestId=++inventoryRequest;
   const box=document.querySelector('#inventory-live');
   box.innerHTML='<p class="hint">Загружаем позиции…</p>';
   try{
-    const data=await liveRequest('./api/inventory',currentInventory);
+    const data=await liveRequest('./api/inventory',{session_id:currentInventory.sessionId,group,search,page});
+    if(requestId!==inventoryRequest)return;
     if(!data.session){box.innerHTML='<div class="guide-card"><strong>Списка пока нет</strong><p>Загрузите Excel кнопкой ниже.</p></div>';return}
     const summary=`<div class="live-summary"><strong>${escapeHtml(data.session.title)}</strong><span>Найдено: ${data.total} · страница ${data.page}</span></div>`;
     const cards=data.lines.map(line=>`<article class="item-card"><div class="item-head"><strong>${line.list_number?'№'+escapeHtml(line.list_number)+' · ':''}${escapeHtml(line.product_key)}${line.batch_code?' · '+escapeHtml(line.batch_code):''}</strong><span>${escapeHtml(inventoryStatus[line.status]||line.status)}</span></div><p>${line.brand?'Бренд: '+escapeHtml(line.brand)+' · ':''}База: ${line.expected_qty===null?'?':escapeHtml(line.expected_qty)} · Факт из файла: ${line.source_actual_qty==null?'?':escapeHtml(line.source_actual_qty)}${line.checked_at?' · Проверено: '+escapeHtml(line.actual_qty):''}</p>${line.risk_reason?`<p class="item-note"><strong>Почему проверить:</strong> ${escapeHtml(line.risk_reason)}</p>`:''}${line.note?`<p class="item-note">${escapeHtml(line.note)}</p>`:''}<div class="page-actions"><button type="button" data-detail-id="${Number(line.id)}">Карточка и история</button><button type="button" data-check-id="${Number(line.id)}" data-expected="${line.expected_qty===null?'':escapeHtml(line.expected_qty)}">Проверить</button></div></article>`).join('');
     const pages=`<div class="page-actions">${page>1?'<button type="button" data-page="prev">← Назад</button>':''}${page*20<data.total?'<button type="button" data-page="next">Далее →</button>':''}</div>`;
     box.innerHTML=summary+(cards||'<div class="guide-card"><strong>Позиций нет</strong><p>Выберите другой фильтр или поиск.</p></div>')+pages;
-  }catch(error){box.innerHTML=`<div class="guide-card"><strong>Нет связи</strong><p>${escapeHtml(error.message)}</p></div>`}
+  }catch(error){
+    if(requestId===inventoryRequest)box.innerHTML=`<div class="guide-card"><strong>Нет связи</strong><p>${escapeHtml(error.message)}</p></div>`;
+  }
 }
 async function showInventoryDetail(lineId){
   if(!liveMode)return;
+  const requestId=++inventoryRequest;
   const box=document.querySelector('#inventory-live');
   box.innerHTML='<p class="hint">Загружаем карточку…</p>';
   try{
     const data=await liveRequest('./api/inventory/detail',{line_id:lineId});
+    if(requestId!==inventoryRequest)return;
     const line=data.line;
     const sources={self:'Проверил лично',staff_report:'Сообщил сотрудник',unspecified:'Источник не указан'};
     const checks=data.checks.map(item=>`<div class="guide-card"><strong>${escapeHtml(inventoryStatus[item.status]||item.status)} · факт ${escapeHtml(item.actual_qty)}</strong><p>${escapeHtml(sources[item.verification_source]||sources.unspecified)}${item.checked_by?' · '+escapeHtml(item.checked_by):''}. Проверено: ${escapeHtml(item.checked_at)} · записано: ${escapeHtml(item.recorded_at)}${item.note?' · '+escapeHtml(item.note):''}</p></div>`).join('');
     box.innerHTML=`<button type="button" class="back-button" data-back-list>← К списку</button><article class="item-card"><div class="item-head"><strong>${line.list_number?'№'+escapeHtml(line.list_number)+' · ':''}${escapeHtml(line.product_key)}${line.batch_code?' · '+escapeHtml(line.batch_code):''}</strong><span>${escapeHtml(inventoryStatus[line.status]||line.status)}</span></div><p>${line.brand?'Бренд: '+escapeHtml(line.brand)+' · ':''}Зона: ${escapeHtml(line.zone||'не указана')}</p><p>База: ${line.expected_qty==null?'неизвестна':escapeHtml(line.expected_qty)} · Факт из файла: ${line.source_actual_qty==null?'не указан':escapeHtml(line.source_actual_qty)}${line.checked_at?' · Последняя проверка: '+escapeHtml(line.actual_qty):''}</p><p>Источник: импорт ${escapeHtml(data.session.imported_at)}, строка ${escapeHtml(line.source_row)}</p>${line.expiry_date?`<p>Срок годности: ${escapeHtml(line.expiry_date)}</p>`:''}${line.risk_reason?`<p class="item-note">Почему проверить: ${escapeHtml(line.risk_reason)}</p>`:''}${data.incident?`<p>Отклонение №${Number(data.incident.id)}: ${escapeHtml(data.incident.status)}. ${data.tasks.length?'Связанные задачи: '+data.tasks.map(task=>'№'+Number(task.id)+' ('+escapeHtml(task.status)+')').join(', '):''}</p>`:''}<button type="button" data-check-id="${Number(line.id)}" data-expected="${line.expected_qty==null?'':escapeHtml(line.expected_qty)}">Записать проверку</button></article><div class="section-head"><h2>История проверок</h2></div>${checks||'<div class="guide-card"><p>Пока нет подтверждённых физических проверок. Значение из файла показано отдельно.</p></div>'}`;
-  }catch(error){box.innerHTML=`<div class="guide-card"><strong>Не удалось открыть карточку</strong><p>${escapeHtml(error.message)}</p><button type="button" data-back-list>К списку</button></div>`}
+  }catch(error){
+    if(requestId===inventoryRequest)box.innerHTML=`<div class="guide-card"><strong>Не удалось открыть карточку</strong><p>${escapeHtml(error.message)}</p><button type="button" data-back-list>К списку</button></div>`;
+  }
 }
+const sessionSelect=document.querySelector('#inventory-session');
+sessionSelect.addEventListener('change',()=>{
+  currentInventory.sessionId=Number(sessionSelect.value);
+  showInventory('all','',1);
+});
+
 async function loadInventoryState(state=null){
-  try{state ||= await liveRequest('./api/state');const item=state.inventory[0];
-    document.querySelector('#inventory-home-count').textContent=item?`${item.total} позиций · требуют внимания ${item.counts.attention||0}`:'Списков пока нет';
+  try{
+    state ||= await liveRequest('./api/state');
+    const item=state.inventory.find(session=>session.id===currentInventory.sessionId)||state.inventory[0];
+    currentInventory.sessionId=item?.id||null;
+    sessionSelect.innerHTML=state.inventory.map(session=>
+      `<option value="${Number(session.id)}">№${Number(session.id)} · ${escapeHtml(session.title)} · строк: ${Number(session.total)}</option>`
+    ).join('');
+    sessionSelect.closest('label').hidden=state.inventory.length===0;
+    sessionSelect.value=item?.id||'';
+    const latest=state.inventory[0];
+    document.querySelector('#inventory-home-count').textContent=latest
+      ? `${latest.total} позиций · требуют внимания ${latest.counts.attention||0}`
+      : 'Списков пока нет';
     await showInventory(currentInventory.group,currentInventory.search,currentInventory.page);
     notice.textContent='Данные подключены. Действия сохраняются без выхода из Mini App.';
   }catch(error){notice.textContent=error.message}
 }
+async function uploadRequest(path, body){
+  const response=await fetch(path,{method:'POST',headers:{'X-Telegram-Init-Data':initData},body,cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.detail||'Не удалось прочитать файл');
+  return data;
+}
+
+async function recognizeInventoryScan(){
+  const file=form.elements.namedItem('file')?.files?.[0];
+  const review=document.querySelector('#scan-review');
+  const page=form.elements.namedItem('page');
+  if(!file||!review||!page)return;
+  const body=new FormData();
+  body.append('file',file);
+  body.append('page',page.value);
+  const input=form.elements.namedItem('file');
+  input.disabled=page.disabled=true;
+  review.replaceChildren();
+  notice.textContent='Распознаём таблицу на домашнем компьютере…';
+  try{
+    const result=await uploadRequest('./api/inventory/scan',body);
+    if(!review.isConnected)return;
+    page.max=result.page_count;
+    notice.textContent=`Страница ${result.page} из ${result.page_count} · ${result.rows.length-1} строк данных`;
+    renderScanReview(review,result,file.name,prepareReviewedScan);
+  }finally{input.disabled=page.disabled=false}
+}
+
+async function prepareReviewedScan(file){
+  await openAction('import_help');
+  reviewedScan=file;
+  render();
+  submit.disabled=true;
+  try{await importFile()}
+  catch(error){notice.textContent=error.message}
+  finally{submit.disabled=false}
+}
+
 async function importFile(sheetName='',headerRow=0){
+  const selected=reviewedScan||form.elements.namedItem('file')?.files?.[0];
+  if(!selected)throw Error('Выберите файл ревизии');
   if(!uploadPreview){
-    const selected=form.elements.namedItem('file')?.files?.[0];
-    if(!selected)throw Error('Выберите файл ревизора');
     const data=new FormData();data.append('file',selected);data.append('sheet_name',sheetName);data.append('header_row',headerRow);
-    const response=await fetch('./api/inventory/preview',{method:'POST',headers:{'X-Telegram-Init-Data':initData},body:data});
-    const preview=await response.json();if(!response.ok)throw Error(preview.detail||'Не удалось прочитать файл');
-    preview.localFileName=selected.name;preview.localFileSize=selected.size;
-    uploadPreview=preview;
+    const previewBox=document.querySelector('#upload-preview');
+    const preview=await uploadRequest('./api/inventory/preview',data);
+    if(!previewBox?.isConnected||selected!==(reviewedScan||form.elements.namedItem('file')?.files?.[0]))return;
+    uploadPreview={...preview,sourceFile:selected};
     const labels={list_number:'№',product_id:'Товар / артикул',batch_code:'Партия / серия',label:'Наименование',brand:'Бренд',quantity:'База',actual_qty:'Факт',source_variance:'Отклонение',minor_damage:'Незнач. порча',major_damage:'Знач. порча',unit:'Единица',expiry_date:'Срок годности',zone:'Зона'};
-    document.querySelector('#upload-preview').innerHTML=`<div class="guide-card"><strong>Предпросмотр: около ${preview.estimated_rows} строк</strong><p>Проверьте лист, строку заголовков и колонки.</p></div>${choice('sheet_name','Лист',preview.sheets.map(x=>[x,x]))}${field('header_row','Строка заголовков','number',`min="1" max="100" value="${preview.header_row}"`)}${Object.entries(labels).map(([key,label])=>choice('map_'+key,label,[['','— нет —'],...preview.headers.map(x=>[x,x])])).join('')}`;
+    previewBox.innerHTML=`<div class="guide-card"><strong>Предпросмотр: около ${preview.estimated_rows} строк</strong><p>Проверьте лист, строку заголовков и колонки.</p></div>${choice('sheet_name','Лист',preview.sheets.map(x=>[x,x]))}${field('header_row','Строка заголовков','number',`min="1" max="100" value="${preview.header_row}"`)}${Object.entries(labels).map(([key,label])=>choice('map_'+key,label,[['','— нет —'],...preview.headers.map(x=>[x,x])])).join('')}`;
     form.elements.namedItem('sheet_name').value=preview.sheet_name;
     for(const [key,value] of Object.entries(preview.mapping)){
       const select=form.elements.namedItem('map_'+key);if(select)select.value=value;
@@ -162,8 +237,7 @@ async function importFile(sheetName='',headerRow=0){
     return;
   }
   const data=new FormData(form);
-  const selected=form.elements.namedItem('file')?.files?.[0];
-  if(!selected||selected.name!==uploadPreview.localFileName||selected.size!==uploadPreview.localFileSize){
+  if(selected!==uploadPreview.sourceFile){
     uploadPreview=null;throw Error('Файл изменился. Проверьте его заново.');
   }
   if(data.get('sheet_name')!==uploadPreview.sheet_name||Number(data.get('header_row'))!==uploadPreview.header_row){
@@ -175,6 +249,8 @@ async function importFile(sheetName='',headerRow=0){
   const result=await liveRequest('./api/inventory/import',{token:uploadPreview.token,mapping,
     header_row:Number(data.get('header_row')),sheet_name:data.get('sheet_name')});
   uploadPreview=null;
+  reviewedScan=null;
+  currentInventory={sessionId:result.session_id,group:'all',search:'',page:1};
   render();showView('inventory');await loadInventoryState();
   notice.textContent=result.duplicate?'Список уже загружен.':`Ревизия создана: ${result.rows} позиций. Замечаний: ${result.warning_count||0}.`;
 }
@@ -206,6 +282,7 @@ form.addEventListener('submit',event=>{
       if(action==='inventory_find'){
         showView('inventory');await showInventory('all',String(new FormData(form).get('query')||'').trim(),1);
       }else if(action==='import_help')await importFile();
+      else if(action==='inventory_scan')await recognizeInventoryScan();
       else if(action==='summary'){
         const data=await liveRequest('./api/summary',{kind:new FormData(form).get('kind')});
         const result=document.querySelector('#summary-result');
@@ -217,7 +294,20 @@ form.addEventListener('submit',event=>{
   })();
 });
 form.addEventListener('change',event=>{
-  if(event.target.name==='file'&&uploadPreview){uploadPreview=null;const preview=document.querySelector('#upload-preview');if(preview)preview.innerHTML='';submit.textContent='Проверить файл'}
+  if(actionSelect.value==='inventory_scan'&&['page','file'].includes(event.target.name)){
+    document.querySelector('#scan-review')?.replaceChildren();
+    if(event.target.name==='file'){
+      const input=form.elements.namedItem('page');
+      input.value=1;
+      input.max=30;
+      document.querySelector('#scan-page').hidden=!/\.pdf$/i.test(event.target.files[0]?.name||'');
+    }
+  }
+  if(actionSelect.value==='import_help'&&event.target.name==='file'&&uploadPreview){
+    uploadPreview=null;
+    document.querySelector('#upload-preview')?.replaceChildren();
+    submit.textContent='Проверить файл';
+  }
 });
 async function init(){
   if(insideTelegram){tg.ready();tg.expand()}
@@ -263,7 +353,7 @@ let actionGeneration=0;
 async function openAction(key,line=null){
   const generation=++actionGeneration;
   previousView=document.querySelector('#inventory-view').classList.contains('hidden')?'home':'inventory';
-  if(key==='import_help')uploadPreview=null;
+  if(key==='import_help'){uploadPreview=null;reviewedScan=null;}
   actionSelect.value=key;
   document.querySelector('#action-title').textContent=actions.find(([id])=>id===key)?.[1]||'Действие';
   document.querySelector('#action-subtitle').textContent=actionInfo[key]?.[1]||'Проверьте данные перед сохранением.';
