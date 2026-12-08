@@ -8,12 +8,12 @@ const notice = document.querySelector('#notice');
 const form = document.querySelector('#entry');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const actions = pingOnly ? [['ping','Проверка подключения']] : [
-  ['note','Быстрая заметка'],['incident','Новое нарушение'],['task','Новая задача'],
-  ['communication','Передать замечание'],['check','Результат проверки'],['metric','Измерение'],
-  ['audit','Первичный аудит / уточнение'],['task_update','Изменить задачу'],
+  ['shift_start','Начать смену'],['incident','Новое нарушение'],['note','Быстрая заметка'],
+  ['check','Результат проверки'],['task','Новая задача'],['communication','Передать замечание'],
+  ['metric','Измерение'],['audit','Первичный аудит / уточнение'],['task_update','Изменить задачу'],
   ['incident_update','Изменить нарушение'],['reserve_review','Ревизия резервов'],
   ['zone_add','Добавить зону'],['zone_observe','Проверить зону'],
-  ['shift_start','Начать смену'],['shift_finish','Завершить смену'],['backup','Создать локальную копию'],
+  ['shift_finish','Завершить смену'],['backup','Создать локальную копию'],
   ['import_help','Как загрузить выгрузку']
 ];
 let schema = {metrics:[],checks:[]};
@@ -41,7 +41,7 @@ function render(){
   if(action==='reserve_review') html = `<p class="hint">Ключи можно посмотреть командой /reserves в чате бота. Один ключ на строку.</p>`+field('keys','Ключи резервов','textarea','required')+choice('status','Результат',[['checked','Проверено'],['current','Актуален'],['problem','Проблема'],['sent_to_release','Передано на снятие'],['clarify','Требуется уточнение'],['resolved','Устранение подтверждено']])+field('note','Основание или результат','textarea');
   if(action==='zone_add') html = field('code','Идентификатор зоны','text','required')+field('name','Название зоны','text','required')+field('purpose','Назначение');
   if(action==='zone_observe') html = field('code','Идентификатор зоны','text','required')+choice('status','Состояние',[['unknown','Неизвестно'],['clear','Порядок'],['attention','Требует внимания'],['blocked','Заблокирована']])+field('note','Наблюдение','textarea');
-  if(action==='shift_start') html = '<p class="hint">Если смена уже активна, она продолжится.</p>';
+  if(action==='shift_start'){html = '<p class="hint">Можно начинать без первичного аудита. Если смена уже активна, она продолжится. Аудит заполните позже, когда появятся проверенные факты.</p>';submit.textContent='Начать смену'}
   if(action==='shift_finish') html = field('note','Итоговая заметка','textarea','maxlength="1000"');
   if(action==='backup') html = '<p class="hint">Копия сохранится только на домашнем компьютере. База не отправляется через Telegram.</p>';
   if(action==='import_help'){html='<p class="hint">Отправьте разрешённый файл боту как документ. Бот покажет лист, колонки и предложенное сопоставление; импорт выполнится только после подтверждения. Требуется отдельное включение KC_TELEGRAM_ALLOW_FILES=1.</p>';submit.classList.add('hidden')}
@@ -77,7 +77,7 @@ form.addEventListener('submit',event=>{
 async function init(){
   if(insideTelegram){tg.ready();tg.expand()}
   actionSelect.innerHTML=actions.map(([key,title])=>`<option value="${key}">${escapeHtml(title)}</option>`).join('');
-  try{const response=await fetch('./schema.json');if(!response.ok)throw Error('Не удалось загрузить список проверок');schema=await response.json();render();notice.textContent=pingOnly?'Проверка связи с ботом. Рабочие данные не отправляются.':insideTelegram?'Данные попадут в локальную базу после подтверждения в Telegram.':'Предпросмотр. Для отправки откройте форму кнопкой в личном чате бота.'}
+  try{const response=await fetch('./schema.json');if(!response.ok)throw Error('Не удалось загрузить список проверок');schema=await response.json();render();notice.textContent=pingOnly?'Проверка связи с ботом. Рабочие данные не отправляются.':insideTelegram?'Начните смену и фиксируйте факты. Первичный аудит можно заполнить позже.':'Предпросмотр. Для отправки откройте форму кнопкой в личном чате бота.'}
   catch(error){notice.textContent=error.message;submit.disabled=true}
 }
 actionSelect.addEventListener('change',render);
