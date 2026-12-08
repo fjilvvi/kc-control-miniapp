@@ -9,6 +9,8 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&
 let liveMode = false;
 let currentInventory = {sessionId:null,group:'attention',search:'',page:1};
 let inventoryRequest = 0;
+let visibleInventoryIds=[];
+let pendingAction=null;
 let uploadPreview = null;
 let reviewedScan = null;
 const initData = tg?.initData || '';
@@ -20,7 +22,7 @@ async function liveRequest(path, body={}){
 }
 const actions = [
   ['shift_start','Начать смену'],['incident','Новое нарушение'],['note','Быстрая заметка'],
-  ['check','Результат проверки'],['inventory_check','Проверить товар'],['inventory_find','Найти товар'],['task','Новая задача'],['task_assign','Назначить задачу'],['employee_add','Добавить сотрудника'],['communication','Передать замечание'],
+  ['check','Результат проверки'],['inventory_check','Проверить товар'],['inventory_find','Найти товар'],['inventory_barcode','По штрихкоду'],['task','Новая задача'],['task_assign','Назначить задачу'],['employee_add','Добавить сотрудника'],['communication','Передать замечание'],
   ['metric','Измерение'],['audit','Первичный аудит / уточнение'],['task_update','Изменить задачу'],
   ['incident_update','Изменить нарушение'],['reserve_review','Ревизия резервов'],
   ['zone_add','Добавить зону'],['zone_observe','Проверить зону'],
@@ -30,7 +32,7 @@ const actions = [
 let schema = {metrics:[],checks:[]};
 const actionInfo = {
   shift_start:['◷','Начало смены'],incident:['◇','Зафиксировать факт'],note:['✎','Записать за секунды'],
-  check:['✓','Отметить результат'],inventory_check:['▤','База и факт'],inventory_find:['⌕','Название, бренд или №'],
+  check:['✓','Отметить результат'],inventory_check:['▤','База и факт'],inventory_find:['⌕','Название, бренд или №'],inventory_barcode:['▥','Камера или ручной ввод'],
   task:['＋','Назначить и поставить срок'],task_assign:['↗','Выбрать исполнителя'],employee_add:['♙','Псевдоним и роль'],
   communication:['↗','Подготовить сообщение'],metric:['▥','Сохранить значение'],audit:['◫','Заполнить позже'],
   task_update:['✓','Статус и результат'],incident_update:['◇','Изменить статус'],reserve_review:['▦','Отметить состояние'],
@@ -66,6 +68,16 @@ function render(){
   if(action==='communication') html = choice('recipient','Кому',[['Старший смены','Старший смены'],['Мерчендайзер','Мерчендайзер'],['Универсал','Универсал'],['Специалист 1С','Специалист 1С'],['Другой ответственный','Другой ответственный']])+field('recipient_alias','Псевдоним конкретного сотрудника, если нужен','text','maxlength="80"')+directoryChoice('incident_id','Связанное отклонение',recordChoices(directories.incidents),true)+field('content','Что передано','textarea','required maxlength="2000"')+field('response','Полученный ответ','textarea','maxlength="1000"')+field('decision','Решение','textarea','maxlength="1000"')+field('next_action','Следующее действие');
   if(action==='check') html = choice('code','Пункт проверки',schema.checks)+choice('status','Результат',statuses)+field('note','Примечание','textarea','maxlength="1000"');
   if(action==='inventory_check') html = `<p class="hint">Выберите позицию в списке или введите её номер. Укажите результат физической проверки.</p>`+`<div class="grid">${field('line_id','ID позиции','number','min="1" required')}${field('actual_qty','Факт','number','min="0" step="any" required')}</div>`+`<div class="grid">${field('expected_qty','База, если нужно исправить','number','step="any"')}${field('expiry_date','Срок годности','date')}</div>`+choice('verification_source','Откуда результат',[['self','Проверил лично'],['staff_report','Сообщил сотрудник'],['unspecified','Не уточнено']])+field('checked_by','Кто сообщил, если не вы','text','maxlength="80"')+field('checked_at','Время проверки','datetime-local')+field('note','Наблюдение','textarea','maxlength="500"');
+  if(action==='inventory_bind_barcode'){
+    html='<p class="hint">Сверьте код на упаковке выбранной позиции.</p>'+field('code','Штрихкод','text','required maxlength="100" autocomplete="off"');
+    submit.textContent='Сохранить штрихкод';
+  }
+  if(action==='inventory_barcode'){
+    html=field('code','Штрихкод или артикул','text','required maxlength="100" autocomplete="off"')
+      +'<div class="page-actions"><button type="button" id="start-barcode-camera">Открыть камеру</button><button type="button" id="stop-barcode-camera" hidden>Остановить камеру</button></div>'
+      +'<video id="barcode-video" autoplay playsinline muted hidden></video><p class="hint" id="barcode-status" role="status"></p>';
+    submit.textContent='Найти по коду';
+  }
   if(action==='inventory_find'){html=field('query','Название, бренд или № из Excel','search','required maxlength="100" placeholder="Например: 7"')+`<p class="hint">Результаты появятся во вкладке «Ревизия».</p>`;submit.textContent='Найти в ревизии'}
   if(action==='metric') html = choice('code','Показатель',schema.metrics)+choice('certainty','Достоверность',certainty.filter(x=>x[0]!=='not_applicable'))+field('value','Значение','number','min="0" step="any"')+field('note','Источник и ограничение');
   if(action==='audit') html = `<p class="hint">Заполните только известные показатели. Остальные останутся «Не проверено».</p><label class="check"><input type="checkbox" name="correction"> Это уточнение ранее сохранённого аудита</label>`+schema.metrics.map(([code,label])=>`<div class="audit-row" data-code="${escapeHtml(code)}"><strong>${escapeHtml(label)}</strong><div class="grid">${choice('certainty_'+code,'Достоверность',certainty)}${field('value_'+code,'Значение','number','min="0" step="any"')}</div></div>`).join('');
@@ -96,6 +108,10 @@ function render(){
     submit.textContent='Показать';
   }
   fields.innerHTML = html;
+  if(action==='inventory_barcode'){
+    document.querySelector('#start-barcode-camera').onclick=startBarcodeCamera;
+    document.querySelector('#stop-barcode-camera').onclick=stopBarcodeCamera;
+  }
 }
 function payloadFor(action,data){
   const payload = {action,request_id:crypto.randomUUID()};
@@ -110,7 +126,10 @@ function payloadFor(action,data){
   if(action==='reserve_review') payload.keys=data.getAll('keys');
   if(action==='incident'&&payload.quantity) payload.quantity=Number(payload.quantity);
   if(action==='inventory_check'&&!payload.expected_qty) delete payload.expected_qty;
-  if(action==='task'&&!payload.employee_id) delete payload.employee_id;
+  if(action==='task'){
+    if(!payload.employee_id)delete payload.employee_id;
+    if(payload.due_at)payload.due_at=new Date(payload.due_at).toISOString();
+  }
   if((action==='task_assign'&&!payload.task_id)||(['task_update','incident_update'].includes(action)&&!payload.id)||
      (action==='zone_observe'&&!payload.code))throw Error('Выберите запись из списка.');
   if(action==='task_assign'&&!payload.employee_id)throw Error('Выберите исполнителя.');
@@ -131,6 +150,7 @@ async function showInventory(group='all',search='',page=1){
     const data=await liveRequest('./api/inventory',{session_id:currentInventory.sessionId,group,search,page});
     if(requestId!==inventoryRequest)return;
     if(!data.session){box.innerHTML='<div class="guide-card"><strong>Списка пока нет</strong><p>Загрузите Excel кнопкой ниже.</p></div>';return}
+    visibleInventoryIds=data.lines.map(line=>line.id);
     const summary=`<div class="live-summary"><strong>${escapeHtml(data.session.title)}</strong><span>Найдено: ${data.total} · страница ${data.page}</span></div>`;
     const cards=data.lines.map(line=>`<article class="item-card"><div class="item-head"><strong>${line.list_number?'№'+escapeHtml(line.list_number)+' · ':''}${escapeHtml(line.product_key)}${line.batch_code?' · '+escapeHtml(line.batch_code):''}</strong><span>${escapeHtml(inventoryStatus[line.status]||line.status)}</span></div><p>${line.brand?'Бренд: '+escapeHtml(line.brand)+' · ':''}База: ${line.expected_qty===null?'?':escapeHtml(line.expected_qty)} · Факт из файла: ${line.source_actual_qty==null?'?':escapeHtml(line.source_actual_qty)}${line.checked_at?' · Проверено: '+escapeHtml(line.actual_qty):''}</p>${line.risk_reason?`<p class="item-note"><strong>Почему проверить:</strong> ${escapeHtml(line.risk_reason)}</p>`:''}${line.note?`<p class="item-note">${escapeHtml(line.note)}</p>`:''}<div class="page-actions"><button type="button" data-detail-id="${Number(line.id)}">Карточка и история</button><button type="button" data-check-id="${Number(line.id)}" data-expected="${line.expected_qty===null?'':escapeHtml(line.expected_qty)}">Проверить</button></div></article>`).join('');
     const pages=`<div class="page-actions">${page>1?'<button type="button" data-page="prev">← Назад</button>':''}${page*20<data.total?'<button type="button" data-page="next">Далее →</button>':''}</div>`;
@@ -150,7 +170,19 @@ async function showInventoryDetail(lineId){
     const line=data.line;
     const sources={self:'Проверил лично',staff_report:'Сообщил сотрудник',unspecified:'Источник не указан'};
     const checks=data.checks.map(item=>`<div class="guide-card"><strong>${escapeHtml(inventoryStatus[item.status]||item.status)} · факт ${escapeHtml(item.actual_qty)}</strong><p>${escapeHtml(sources[item.verification_source]||sources.unspecified)}${item.checked_by?' · '+escapeHtml(item.checked_by):''}. Проверено: ${escapeHtml(item.checked_at)} · записано: ${escapeHtml(item.recorded_at)}${item.note?' · '+escapeHtml(item.note):''}</p></div>`).join('');
-    box.innerHTML=`<button type="button" class="back-button" data-back-list>← К списку</button><article class="item-card"><div class="item-head"><strong>${line.list_number?'№'+escapeHtml(line.list_number)+' · ':''}${escapeHtml(line.product_key)}${line.batch_code?' · '+escapeHtml(line.batch_code):''}</strong><span>${escapeHtml(inventoryStatus[line.status]||line.status)}</span></div><p>${line.brand?'Бренд: '+escapeHtml(line.brand)+' · ':''}Зона: ${escapeHtml(line.zone||'не указана')}</p><p>База: ${line.expected_qty==null?'неизвестна':escapeHtml(line.expected_qty)} · Факт из файла: ${line.source_actual_qty==null?'не указан':escapeHtml(line.source_actual_qty)}${line.checked_at?' · Последняя проверка: '+escapeHtml(line.actual_qty):''}</p><p>Источник: импорт ${escapeHtml(data.session.imported_at)}, строка ${escapeHtml(line.source_row)}</p>${line.expiry_date?`<p>Срок годности: ${escapeHtml(line.expiry_date)}</p>`:''}${line.risk_reason?`<p class="item-note">Почему проверить: ${escapeHtml(line.risk_reason)}</p>`:''}${data.incident?`<p>Отклонение №${Number(data.incident.id)}: ${escapeHtml(data.incident.status)}. ${data.tasks.length?'Связанные задачи: '+data.tasks.map(task=>'№'+Number(task.id)+' ('+escapeHtml(task.status)+')').join(', '):''}</p>`:''}<button type="button" data-check-id="${Number(line.id)}" data-expected="${line.expected_qty==null?'':escapeHtml(line.expected_qty)}">Записать проверку</button></article><div class="section-head"><h2>История проверок</h2></div>${checks||'<div class="guide-card"><p>Пока нет подтверждённых физических проверок. Значение из файла показано отдельно.</p></div>'}`;
+    const currentIndex=visibleInventoryIds.indexOf(line.id);
+    const next=currentIndex>=0?visibleInventoryIds[currentIndex+1]:null;
+    const baseDate=line.expected_source?.startsWith('stock:')?data.session.stock_imported_at:
+      line.expected_source==='file'?data.session.imported_at:null;
+    const baseSource=baseDate?` · база от ${escapeHtml(new Date(baseDate).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}))}`:
+      line.expected_source==='manual'?' · база уточнена вручную':'';
+    const canLink=data.incident&&!['resolved','closed_without_fix'].includes(data.incident.status);
+    const matchButton=line.expected_qty!=null&&line.expected_qty>=0
+      ? `<button type="button" data-check-id="${Number(line.id)}" data-expected="${Number(line.expected_qty)}" data-match>Совпало</button>`:'';
+    const barcodeButton=line.barcode?'':`<button type="button" data-bind-barcode="${Number(line.id)}">Указать штрихкод</button>`;
+    const linked=canLink?`<button type="button" data-incident-task="${Number(data.incident.id)}" data-task-title="${escapeHtml(('Разобрать расхождение · '+(line.label||line.product_key)).slice(0,200))}">Создать задачу</button>
+      <button type="button" data-incident-communication="${Number(data.incident.id)}">Передать замечание</button>`:'';
+    box.innerHTML=`<button type="button" class="back-button" data-back-list>← К списку</button><article class="item-card"><div class="item-head"><strong>${line.list_number?'№'+escapeHtml(line.list_number)+' · ':''}${escapeHtml(line.product_key)}${line.batch_code?' · '+escapeHtml(line.batch_code):''}</strong><span>${escapeHtml(inventoryStatus[line.status]||line.status)}</span></div><p>${line.label&&line.label!==line.product_key?escapeHtml(line.label)+' · ':''}${line.barcode?'Штрихкод: '+escapeHtml(line.barcode)+' · ':''}Зона: ${escapeHtml(line.zone||'не указана')}</p><p>База: ${line.expected_qty==null?'неизвестна':escapeHtml(line.expected_qty)}${baseSource} · Факт из файла: ${line.source_actual_qty==null?'не указан':escapeHtml(line.source_actual_qty)}${line.checked_at?' · Последняя проверка: '+escapeHtml(line.actual_qty):''}</p><p>Источник: импорт ${escapeHtml(data.session.imported_at)}, строка ${escapeHtml(line.source_row)}</p>${line.expiry_date?`<p>Срок годности: ${escapeHtml(line.expiry_date)}</p>`:''}${line.risk_reason?`<p class="item-note">Почему проверить: ${escapeHtml(line.risk_reason)}</p>`:''}${data.incident?`<p>Отклонение №${Number(data.incident.id)}: ${escapeHtml(data.incident.status)}. ${data.tasks.length?'Связанные задачи: '+data.tasks.map(task=>'№'+Number(task.id)+' ('+escapeHtml(task.status)+')').join(', '):''}</p>`:''}<div class="page-actions">${matchButton}<button type="button" data-check-id="${Number(line.id)}" data-expected="${line.expected_qty==null?'':escapeHtml(line.expected_qty)}">Внести факт</button>${barcodeButton}${linked}${next?`<button type="button" data-detail-id="${Number(next)}">Следующая позиция</button>`:''}</div></article><div class="section-head"><h2>История проверок</h2></div>${checks||'<div class="guide-card"><p>Пока нет подтверждённых физических проверок. Значение из файла показано отдельно.</p></div>'}`;
   }catch(error){
     if(requestId===inventoryRequest)box.innerHTML=`<div class="guide-card"><strong>Не удалось открыть карточку</strong><p>${escapeHtml(error.message)}</p><button type="button" data-back-list>К списку</button></div>`;
   }
@@ -226,7 +258,7 @@ async function importFile(sheetName='',headerRow=0){
     const preview=await uploadRequest('./api/inventory/preview',data);
     if(!previewBox?.isConnected||selected!==(reviewedScan||form.elements.namedItem('file')?.files?.[0]))return;
     uploadPreview={...preview,sourceFile:selected};
-    const labels={list_number:'№',product_id:'Товар / артикул',batch_code:'Партия / серия',label:'Наименование',brand:'Бренд',quantity:'База',actual_qty:'Факт',source_variance:'Отклонение',minor_damage:'Незнач. порча',major_damage:'Знач. порча',unit:'Единица',expiry_date:'Срок годности',zone:'Зона'};
+    const labels={list_number:'№',product_id:'Товар / артикул',barcode:'Штрихкод',batch_code:'Партия / серия',label:'Наименование',brand:'Бренд',quantity:'База',actual_qty:'Факт',source_variance:'Отклонение',minor_damage:'Незнач. порча',major_damage:'Знач. порча',unit:'Единица',expiry_date:'Срок годности',zone:'Зона'};
     previewBox.innerHTML=`<div class="guide-card"><strong>Предпросмотр: около ${preview.estimated_rows} строк</strong><p>Проверьте лист, строку заголовков и колонки.</p></div>${choice('sheet_name','Лист',preview.sheets.map(x=>[x,x]))}${field('header_row','Строка заголовков','number',`min="1" max="100" value="${preview.header_row}"`)}${Object.entries(labels).map(([key,label])=>choice('map_'+key,label,[['','— нет —'],...preview.headers.map(x=>[x,x])])).join('')}`;
     form.elements.namedItem('sheet_name').value=preview.sheet_name;
     for(const [key,value] of Object.entries(preview.mapping)){
@@ -310,9 +342,118 @@ async function showOperations(kind,group='all',page=1){
   }catch(error){if(requestId===operationsRequest)box.textContent=error.message}
 }
 
+let cameraGeneration=0;
+let cameraControls=null;
+let barcodeModule=null;
+
+function stopBarcodeCamera(){
+  cameraGeneration++;
+  cameraControls?.stop();
+  cameraControls=null;
+  const video=document.querySelector('#barcode-video');
+  video?.srcObject?.getTracks().forEach(track=>track.stop());
+  if(video){video.srcObject=null;video.hidden=true}
+  const cameraButton=document.querySelector('#start-barcode-camera');
+  if(cameraButton)cameraButton.disabled=false;
+  const stopButton=document.querySelector('#stop-barcode-camera');
+  if(stopButton)stopButton.hidden=true;
+}
+
+async function startBarcodeCamera(){
+  const video=document.querySelector('#barcode-video');
+  const status=document.querySelector('#barcode-status');
+  const start=document.querySelector('#start-barcode-camera');
+  if(!navigator.mediaDevices?.getUserMedia){
+    status.textContent='Камера здесь недоступна. Введите код или используйте внешний сканер.';
+    return;
+  }
+  const generation=++cameraGeneration;
+  start.disabled=true;
+  document.querySelector('#stop-barcode-camera').hidden=false;
+  status.textContent='Запрашиваем доступ к камере…';
+  try{
+    barcodeModule ||= new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='./zxing-browser.min.js?v=0.2.1';
+      script.onload=resolve;
+      script.onerror=()=>{script.remove();barcodeModule=null;reject(Error('Не удалось загрузить сканер.'))};
+      document.head.append(script);
+    });
+    await barcodeModule;
+    if(generation!==cameraGeneration)return;
+    const reader=new window.ZXingBrowser.BrowserMultiFormatReader();
+    video.hidden=false;
+    const controls=await reader.decodeFromConstraints(
+      {audio:false,video:{facingMode:{ideal:'environment'}}},video,(result,error,scan)=>{
+        if(generation!==cameraGeneration){scan.stop();return}
+        if(!result)return;
+        scan.stop();
+        form.elements.namedItem('code').value=result.getText().slice(0,100);
+        stopBarcodeCamera();
+        form.requestSubmit();
+      }
+    );
+    if(generation!==cameraGeneration){controls.stop();return}
+    cameraControls=controls;
+    status.textContent='Наведите камеру на штрихкод.';
+  }catch(error){
+    if(generation!==cameraGeneration)return;
+    stopBarcodeCamera();
+    status.textContent='Камеру открыть не удалось. Введите код вручную или используйте внешний сканер.';
+  }
+}
+
+async function lookupBarcode(code){
+  if(!currentInventory.sessionId)throw Error('Сначала загрузите список ревизии.');
+  const result=await liveRequest('./api/inventory/lookup',{session_id:currentInventory.sessionId,code});
+  visibleInventoryIds=result.lines.map(line=>line.id);
+  showView('inventory');
+  if(result.total===1){await showInventoryDetail(result.lines[0].id);return}
+  const box=document.querySelector('#inventory-live');
+  box.innerHTML=result.total===0
+    ? '<div class="guide-card">В этом списке код не найден. Выберите другой список или проверьте колонку штрихкодов.</div>'
+    : `<p class="hint">Найдено: ${result.total}. Выберите нужную партию.</p>`+result.lines.map(line=>
+        `<article class="item-card"><strong>${escapeHtml(line.label||line.product_key)}</strong>
+          <p>Партия ${escapeHtml(line.batch_code||'не указана')} · годен до ${escapeHtml(line.expiry_date||'—')} · ${escapeHtml(line.zone||'зона не указана')}</p>
+          <button type="button" class="back-button" data-detail-id="${Number(line.id)}">Открыть позицию</button></article>`
+      ).join('');
+}
+
+async function showToday(){
+  const box=document.querySelector('#today-list');
+  box.textContent='Собираем очередь…';
+  showView('today');
+  try{
+    const data=await liveRequest('./api/today');
+    const actions={task:'Открыть задачу',inventory:'Проверить товар',incident:'Открыть отклонение',deliveries:'Открыть поставки',movements:'Открыть перемещения'};
+    box.innerHTML=data.rows.map((item,index)=>
+      `<article class="item-card"><div class="item-head"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.priority)}</span></div>
+        <p>${escapeHtml(item.reason)}</p><button class="back-button" type="button" data-today-item="${index}">${actions[item.kind]}</button></article>`
+    ).join('')||'<div class="guide-card">Срочных задач и проверок по доступным данным нет.</div>';
+    for(const button of box.querySelectorAll('[data-today-item]')){
+      const item=data.rows[Number(button.dataset.todayItem)];
+      button.onclick=()=>{
+        if(item.kind==='inventory'){showView('inventory');showInventoryDetail(item.id)}
+        else if(item.kind==='task'){openAction('task_update',null,{id:item.id})}
+        else if(item.kind==='incident'){openAction('incident_update',null,{id:item.id})}
+        else showOperations(item.kind,item.group);
+      };
+    }
+  }catch(error){box.textContent=error.message}
+}
+
 async function sendPayload(payload){
+  const {request_id,...fieldsForRetry}=payload;
+  const signature=JSON.stringify(fieldsForRetry);
+  if(pendingAction?.signature===signature)payload.request_id=pendingAction.requestId;
+  pendingAction={signature,requestId:payload.request_id};
   const result=await liveRequest('./api/action',payload);
-  if(payload.action==='inventory_check'){showView('inventory');await loadInventoryState()}
+  pendingAction=null;
+  if(['inventory_check','inventory_bind_barcode'].includes(payload.action)){
+    showView('inventory');
+    await showInventoryDetail(Number(payload.line_id));
+  }
+  if(payload.action==='task'&&payload.incident_id)await showToday();
   notice.textContent=result.message;
   if(payload.action==='communication'){
     const copy=document.createElement('button');
@@ -337,7 +478,8 @@ form.addEventListener('submit',event=>{
       const action=actionSelect.value;
       if(action==='inventory_find'){
         showView('inventory');await showInventory('all',String(new FormData(form).get('query')||'').trim(),1);
-      }else if(action==='import_help')await importFile();
+      }else if(action==='inventory_barcode')await lookupBarcode(String(new FormData(form).get('code')||'').trim());
+      else if(action==='import_help')await importFile();
       else if(action==='inventory_scan')await recognizeInventoryScan();
       else if(action==='summary'){
         const data=await liveRequest('./api/summary',{kind:new FormData(form).get('kind')});
@@ -404,14 +546,18 @@ async function connectMiniApp(){
 }
 document.querySelector('#retry-connection').addEventListener('click',connectMiniApp);
 actionSelect.addEventListener('change',render);
-function showView(view){for(const id of ['home','inventory','form','guide','operations'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
+function showView(view){if(view!=='form')stopBarcodeCamera();for(const id of ['home','inventory','form','guide','operations','today'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
 let actionGeneration=0;
-async function openAction(key,line=null){
+async function openAction(key,line=null,preset={}){
+  stopBarcodeCamera();
   const generation=++actionGeneration;
-  previousView=document.querySelector('#inventory-view').classList.contains('hidden')?'home':'inventory';
+  previousView=['inventory','today','operations'].find(view=>!document.querySelector(`#${view}-view`).classList.contains('hidden'))||'home';
   if(key==='import_help'){uploadPreview=null;reviewedScan=null;}
+  if(key==='inventory_bind_barcode'&&!actionSelect.querySelector('option[value="inventory_bind_barcode"]')){
+    actionSelect.add(new Option('Указать штрихкод',key));
+  }
   actionSelect.value=key;
-  document.querySelector('#action-title').textContent=actions.find(([id])=>id===key)?.[1]||'Действие';
+  document.querySelector('#action-title').textContent=actionSelect.selectedOptions[0]?.textContent||'Действие';
   document.querySelector('#action-subtitle').textContent=actionInfo[key]?.[1]||'Проверьте данные перед сохранением.';
   showView('form');
   if(directoryActions.has(key)||key==='reserve_review'){
@@ -436,10 +582,37 @@ async function openAction(key,line=null){
   render();
   if(line&&key==='inventory_check'){
     form.elements.namedItem('line_id').value=line.dataset.checkId;
-    form.elements.namedItem('expected_qty').value=line.dataset.expected;
+    form.elements.namedItem('expected_qty').placeholder=line.dataset.expected;
+    if(line.hasAttribute('data-match'))form.elements.namedItem('actual_qty').value=line.dataset.expected;
+  }
+  for(const [name,value] of Object.entries(preset)){
+    const field=form.elements.namedItem(name);
+    if(field){
+      if(field.tagName==='SELECT'&&value&&!Array.from(field.options).some(option=>option.value===String(value))){
+        field.add(new Option('Запись №'+Number(value),value));
+      }
+      field.value=value;
+    }
+    else{
+      const input=document.createElement('input');
+      input.type='hidden';input.name=name;input.value=value;
+      fields.append(input);
+    }
+  }
+  if(key==='task'&&preset.incident_id){
+    const context=document.createElement('p');
+    context.className='hint';context.textContent=`Связь с отклонением №${preset.incident_id}`;
+    fields.prepend(context);
   }
 }
 document.addEventListener('click',event=>{
+  if(event.target.closest('[data-open-today]')&&liveMode){showToday();return}
+  const bindBarcode=event.target.closest('[data-bind-barcode]');
+  if(bindBarcode){openAction('inventory_bind_barcode',null,{line_id:bindBarcode.dataset.bindBarcode});return}
+  const linkedTask=event.target.closest('[data-incident-task]');
+  if(linkedTask){openAction('task',null,{incident_id:linkedTask.dataset.incidentTask,title:linkedTask.dataset.taskTitle,priority:'P1'});return}
+  const communication=event.target.closest('[data-incident-communication]');
+  if(communication){openAction('communication',null,{incident_id:communication.dataset.incidentCommunication});return}
   const detail=event.target.closest('[data-detail-id]');if(detail){showInventoryDetail(Number(detail.dataset.detailId));return}
   if(event.target.closest('[data-back-list]')){showInventory(currentInventory.group,currentInventory.search,currentInventory.page);return}
   const check=event.target.closest('[data-check-id]');if(check){openAction('inventory_check',check);return}
@@ -452,4 +625,5 @@ document.addEventListener('click',event=>{
 });
 document.querySelector('#back-home').addEventListener('click',()=>showView(previousView));
 document.querySelectorAll('.bottom-nav button').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.view==='guide'||button.dataset.view==='inventory')showView(button.dataset.view);else{showView('home');if(button.dataset.view==='actions'){button.classList.add('active');document.querySelector('.bottom-nav button[data-view="home"]').classList.remove('active');document.querySelector('#action-list').scrollIntoView({behavior:'smooth'})}}}));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopBarcodeCamera()});
 init();

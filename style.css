@@ -22,3 +22,6 @@
 #scan-next{width:100%;min-height:44px;margin-top:12px;border:0;border-radius:12px;background:var(--accent);color:var(--accent-text);font-weight:750}
 #operations-filters button[aria-pressed="true"]{background:var(--accent);color:var(--accent-text)}
 #operations-list{margin-top:12px}
+#barcode-video{width:100%;max-height:300px;border-radius:12px;background:#111;object-fit:cover}
+#barcode-video[hidden],#stop-barcode-camera[hidden]{display:none}
+#today-list{margin-top:12px}
