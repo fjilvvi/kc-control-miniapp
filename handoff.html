@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>KC Control · защищённая передача токена</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./handoff.js?v=20261208" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header><span class="brand">KC</span><div><h1>Передача токена</h1><p>Только для настройки личного бота</p></div></header>
+    <p>Получите <strong>новый</strong> токен у @BotFather после перевыпуска. Эта страница зашифрует его на телефоне. Она не отправляет токен на сервер.</p>
+    <form id="handoff">
+      <label class="field"><span>Новый токен</span><input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+      <button type="submit">Зашифровать на телефоне</button>
+    </form>
+    <div id="result" class="hidden">
+      <label class="field"><span>Зашифрованный текст</span><textarea id="ciphertext" readonly rows="7"></textarea></label>
+      <button id="copy" type="button">Скопировать зашифрованный текст</button>
+      <p class="hint">Отправьте только этот зашифрованный текст в чат Codex. Сам токен не отправляйте.</p>
+    </div>
+    <div id="notice" class="notice" role="status">Шифрование выполняется прямо в браузере телефона.</div>
+  </main>
+</body>
+</html>
