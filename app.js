@@ -43,7 +43,7 @@ const quickKeys=['incident','task','note','communication'];
 let previousView='home';
 const field = (name,label,kind='text',extra='') => `<label class="field"><span>${escapeHtml(label)}</span>${kind==='textarea'?`<textarea name="${name}" ${extra}></textarea>`:`<input name="${name}" type="${kind}" ${extra}>`}</label>`;
 const choice = (name,label,items) => `<label class="field"><span>${escapeHtml(label)}</span><select name="${name}">${items.map(([value,text])=>`<option value="${escapeHtml(value)}">${escapeHtml(text)}</option>`).join('')}</select></label>`;
-const directoryActions=new Set(['task','task_assign','task_update','incident_update','communication','zone_observe']);
+const directoryActions=new Set(['task','task_assign','task_update','incident_update','communication','zone_observe','inventory_schedule_recheck']);
 let directories={employees:[],tasks:[],incidents:[],zones:[]};
 let reserveChoices=[];
 const directoryChoice=(name,label,items,optional=false)=>{
@@ -67,6 +67,16 @@ function render(){
   if(action==='task_assign') html = directoryChoice('task_id','Задача',recordChoices(directories.tasks))+directoryChoice('employee_id','Исполнитель',employeeChoices());
   if(action==='communication') html = choice('recipient','Кому',[['Старший смены','Старший смены'],['Мерчендайзер','Мерчендайзер'],['Универсал','Универсал'],['Специалист 1С','Специалист 1С'],['Другой ответственный','Другой ответственный']])+field('recipient_alias','Псевдоним конкретного сотрудника, если нужен','text','maxlength="80"')+directoryChoice('incident_id','Связанное отклонение',recordChoices(directories.incidents),true)+field('content','Что передано','textarea','required maxlength="2000"')+field('response','Полученный ответ','textarea','maxlength="1000"')+field('decision','Решение','textarea','maxlength="1000"')+field('next_action','Следующее действие');
   if(action==='check') html = choice('code','Пункт проверки',schema.checks)+choice('status','Результат',statuses)+field('note','Примечание','textarea','maxlength="1000"');
+  if(action==='inventory_schedule_recheck'){
+    html=field('due_at','Дата и время','datetime-local','required')
+      +choice('employee_id','Кто проверит',[['','Я'],...employeeChoices()]);
+    submit.textContent='Назначить проверку';
+  }
+  if(action==='inventory_confirm_recheck'){
+    html='<p class="hint">Эта отметка закроет отклонение и сохранит ссылку на последний физический пересчёт.</p>'
+      +field('note','Примечание, если нужно','textarea','maxlength="500"');
+    submit.textContent='Устранение подтверждено';
+  }
   if(action==='inventory_check') html = `<p class="hint">Выберите позицию в списке или введите её номер. Укажите результат физической проверки.</p>`+`<div class="grid">${field('line_id','ID позиции','number','min="1" required')}${field('actual_qty','Факт','number','min="0" step="any" required')}</div>`+`<div class="grid">${field('expected_qty','База, если нужно исправить','number','step="any"')}${field('expiry_date','Срок годности','date')}</div>`+choice('verification_source','Откуда результат',[['self','Проверил лично'],['staff_report','Сообщил сотрудник'],['unspecified','Не уточнено']])+field('checked_by','Кто сообщил, если не вы','text','maxlength="80"')+field('checked_at','Время проверки','datetime-local')+field('note','Наблюдение','textarea','maxlength="500"');
   if(action==='inventory_bind_barcode'){
     html='<p class="hint">Сверьте код на упаковке выбранной позиции.</p>'+field('code','Штрихкод','text','required maxlength="100" autocomplete="off"');
@@ -125,6 +135,7 @@ function payloadFor(action,data){
   }
   if(action==='reserve_review') payload.keys=data.getAll('keys');
   if(action==='incident'&&payload.quantity) payload.quantity=Number(payload.quantity);
+  if(action==='inventory_schedule_recheck')payload.due_at=new Date(payload.due_at).toISOString();
   if(action==='inventory_check'&&!payload.expected_qty) delete payload.expected_qty;
   if(action==='task'){
     if(!payload.employee_id)delete payload.employee_id;
@@ -140,6 +151,9 @@ function payloadFor(action,data){
   return payload;
 }
 const inventoryStatus={unchecked:'Не проверено',match:'Совпало',shortage:'Недостача',surplus:'Излишек',needs_data:'Нет базы'};
+const incidentStatus={detected:'Выявлено',requires_check:'Требуется проверка',confirmed:'Подтверждено',
+  transferred:'Передано',in_progress:'В работе',awaiting_decision:'Ожидает решения',
+  verify_fix:'Подтвердить устранение',resolved:'Устранено',closed_without_fix:'Закрыто без устранения'};
 async function showInventory(group='all',search='',page=1){
   if(!liveMode)return;
   currentInventory={...currentInventory,group,search,page};
@@ -183,7 +197,15 @@ async function showInventoryDetail(lineId){
     const barcodeButton=line.barcode?'':`<button type="button" data-bind-barcode="${Number(line.id)}">Указать штрихкод</button>`;
     const linked=canLink?`<button type="button" data-incident-task="${Number(data.incident.id)}" data-task-title="${escapeHtml(('Разобрать расхождение · '+(line.label||line.product_key)).slice(0,200))}">Создать задачу</button>
       <button type="button" data-incident-communication="${Number(data.incident.id)}">Передать замечание</button>`:'';
-    box.innerHTML=`<button type="button" class="back-button" data-back-list>← К списку</button><article class="item-card"><div class="item-head"><strong>${line.list_number?'№'+escapeHtml(line.list_number)+' · ':''}${escapeHtml(line.product_key)}${line.batch_code?' · '+escapeHtml(line.batch_code):''}</strong><span>${escapeHtml(inventoryStatus[line.status]||line.status)}</span></div><p>${line.label&&line.label!==line.product_key?escapeHtml(line.label)+' · ':''}${line.barcode?'Штрихкод: '+escapeHtml(line.barcode)+' · ':''}Зона: ${escapeHtml(line.zone||'не указана')}</p><p>База: ${line.expected_qty==null?'неизвестна':escapeHtml(line.expected_qty)}${baseSource} · Факт из файла: ${line.source_actual_qty==null?'не указан':escapeHtml(line.source_actual_qty)}${line.checked_at?' · Последняя проверка: '+escapeHtml(line.actual_qty):''}</p><p>Источник: импорт ${escapeHtml(data.session.imported_at)}, строка ${escapeHtml(line.source_row)}</p>${line.expiry_date?`<p>Срок годности: ${escapeHtml(line.expiry_date)}</p>`:''}${line.risk_reason?`<p class="item-note">Почему проверить: ${escapeHtml(line.risk_reason)}</p>`:''}${data.incident?`<p>Отклонение №${Number(data.incident.id)}: ${escapeHtml(data.incident.status)}. ${data.tasks.length?'Связанные задачи: '+data.tasks.map(task=>'№'+Number(task.id)+' ('+escapeHtml(task.status)+')').join(', '):''}</p>`:''}<div class="page-actions">${matchButton}<button type="button" data-check-id="${Number(line.id)}" data-expected="${line.expected_qty==null?'':escapeHtml(line.expected_qty)}">Внести факт</button>${barcodeButton}${linked}${next?`<button type="button" data-detail-id="${Number(next)}">Следующая позиция</button>`:''}</div></article>${renderReconciliation(data.reconciliation,escapeHtml)}<div class="section-head"><h2>История проверок</h2></div>${checks||'<div class="guide-card"><p>Пока нет подтверждённых физических проверок. Значение из файла показано отдельно.</p></div>'}`;
+    box.innerHTML=`<button type="button" class="back-button" data-back-list>← К списку</button><article class="item-card"><div class="item-head"><strong>${line.list_number?'№'+escapeHtml(line.list_number)+' · ':''}${escapeHtml(line.product_key)}${line.batch_code?' · '+escapeHtml(line.batch_code):''}</strong><span>${escapeHtml(inventoryStatus[line.status]||line.status)}</span></div><p>${line.label&&line.label!==line.product_key?escapeHtml(line.label)+' · ':''}${line.barcode?'Штрихкод: '+escapeHtml(line.barcode)+' · ':''}Зона: ${escapeHtml(line.zone||'не указана')}</p><p>База: ${line.expected_qty==null?'неизвестна':escapeHtml(line.expected_qty)}${baseSource} · Факт из файла: ${line.source_actual_qty==null?'не указан':escapeHtml(line.source_actual_qty)}${line.checked_at?' · Последняя проверка: '+escapeHtml(line.actual_qty):''}</p><p>Источник: импорт ${escapeHtml(data.session.imported_at)}, строка ${escapeHtml(line.source_row)}</p>${line.expiry_date?`<p>Срок годности: ${escapeHtml(line.expiry_date)}</p>`:''}${line.risk_reason?`<p class="item-note">Почему проверить: ${escapeHtml(line.risk_reason)}</p>`:''}${data.incident?`<p>Отклонение №${Number(data.incident.id)}: ${escapeHtml(incidentStatus[data.incident.status]||data.incident.status)}. ${data.tasks.length?'Связанные задачи: '+data.tasks.map(task=>'№'+Number(task.id)+' ('+escapeHtml(task.status)+')').join(', '):''}</p>`:''}<div class="page-actions">${matchButton}<button type="button" data-check-id="${Number(line.id)}" data-expected="${line.expected_qty==null?'':escapeHtml(line.expected_qty)}">Внести факт</button>${barcodeButton}${linked}${next?`<button type="button" data-detail-id="${Number(next)}">Следующая позиция</button>`:''}</div></article>${renderRecheckPanel(data,escapeHtml)}${renderReconciliation(data.reconciliation,escapeHtml)}<div class="section-head"><h2>История проверок</h2></div>${checks||'<div class="guide-card"><p>Пока нет подтверждённых физических проверок. Значение из файла показано отдельно.</p></div>'}`;
+    const schedule=box.querySelector('[data-recheck-schedule]');
+    if(schedule)schedule.onclick=()=>openAction('inventory_schedule_recheck',null,{
+      line_id:lineId,due_at:recheckLocalDate(data.recheck?.due_at),employee_id:data.recheck?.assignee_id||''
+    });
+    const confirm=box.querySelector('[data-recheck-confirm]');
+    if(confirm)confirm.onclick=()=>openAction('inventory_confirm_recheck',null,{
+      line_id:lineId,recheck_id:data.recheck.id,check_id:data.recheck.evidence.check_id
+    });
     const scopeSelect=box.querySelector('[data-reconciliation-scope]');
     if(scopeSelect)scopeSelect.onchange=()=>{
       comparisonScopes.set(lineId,scopeSelect.value);
@@ -480,7 +502,7 @@ async function showToday(){
   showView('today');
   try{
     const data=await liveRequest('./api/today');
-    const actions={task:'Открыть задачу',inventory:'Проверить товар',incident:'Открыть отклонение',deliveries:'Открыть поставки',movements:'Открыть перемещения',import_updates:'Посмотреть изменения'};
+    const actions={task:'Открыть задачу',inventory:'Проверить товар',inventory_recheck:'Открыть повторную проверку',incident:'Открыть отклонение',deliveries:'Открыть поставки',movements:'Открыть перемещения',import_updates:'Посмотреть изменения'};
     box.innerHTML=data.rows.map((item,index)=>
       `<article class="item-card"><div class="item-head"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.priority)}</span></div>
         <p>${escapeHtml(item.reason)}</p><button class="back-button" type="button" data-today-item="${index}">${actions[item.kind]}</button></article>`
@@ -488,7 +510,7 @@ async function showToday(){
     for(const button of box.querySelectorAll('[data-today-item]')){
       const item=data.rows[Number(button.dataset.todayItem)];
       button.onclick=()=>{
-        if(item.kind==='inventory'){showView('inventory');showInventoryDetail(item.id)}
+        if(item.kind==='inventory'||item.kind==='inventory_recheck'){showView('inventory');showInventoryDetail(item.id)}
         else if(item.kind==='task'){openAction('task_update',null,{id:item.id})}
         else if(item.kind==='incident'){openAction('incident_update',null,{id:item.id})}
         else if(item.kind==='import_updates'){showUpdatesIndex()}
@@ -505,7 +527,7 @@ async function sendPayload(payload){
   pendingAction={signature,requestId:payload.request_id};
   const result=await liveRequest('./api/action',payload);
   pendingAction=null;
-  if(['inventory_check','inventory_bind_barcode'].includes(payload.action)){
+  if(['inventory_check','inventory_bind_barcode','inventory_schedule_recheck','inventory_confirm_recheck'].includes(payload.action)){
     showView('inventory');
     await showInventoryDetail(Number(payload.line_id));
   }
@@ -609,8 +631,10 @@ async function openAction(key,line=null,preset={}){
   const generation=++actionGeneration;
   previousView=['inventory','today','operations','updates'].find(view=>!document.querySelector(`#${view}-view`).classList.contains('hidden'))||'home';
   if(key==='import_help'){uploadPreview=null;reviewedScan=null;}
-  if(key==='inventory_bind_barcode'&&!actionSelect.querySelector('option[value="inventory_bind_barcode"]')){
-    actionSelect.add(new Option('Указать штрихкод',key));
+  const contextualTitles={inventory_bind_barcode:'Указать штрихкод',
+    inventory_schedule_recheck:'Повторная проверка',inventory_confirm_recheck:'Подтверждение устранения'};
+  if(contextualTitles[key]&&!Array.from(actionSelect.options).some(option=>option.value===key)){
+    actionSelect.add(new Option(contextualTitles[key],key));
   }
   actionSelect.value=key;
   document.querySelector('#action-title').textContent=actionSelect.selectedOptions[0]?.textContent||'Действие';

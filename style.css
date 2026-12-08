@@ -31,3 +31,5 @@
 .reconciliation-source small{color:var(--muted)}
 #update-list [aria-pressed="true"]{background:var(--accent);color:var(--accent-text)}
 .update-item{margin-top:10px}
+.recheck-panel{border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}
+.recheck-panel p{margin:5px 0}
