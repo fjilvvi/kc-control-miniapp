@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='27' font-family='Arial' font-weight='bold' fill='white'%3EKC%3C/text%3E%3C/svg%3E">
+  <title>KC Control · Telegram</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header><span class="brand">KC</span><div><h1>KC Control</h1><p>Быстрый ввод со склада</p></div></header>
+    <div id="notice" class="notice" role="status">Загрузка…</div>
+    <label class="field">Действие<select id="action" aria-label="Действие"></select></label>
+    <form id="entry"><div id="fields"></div><button id="submit" type="submit">Подтвердить</button></form>
+    <footer>Форма отправляет данные в личный чат бота через Telegram. Для просмотра текущих записей используйте команды бота.</footer>
+  </main>
+</body>
+</html>
