@@ -1,12 +1,13 @@
 const tg = window.Telegram?.WebApp;
 const insideTelegram = Boolean(tg?.sendData && tg.platform !== 'unknown');
+const pingOnly = new URLSearchParams(window.location.search).has('ping');
 const actionSelect = document.querySelector('#action');
 const fields = document.querySelector('#fields');
 const submit = document.querySelector('#submit');
 const notice = document.querySelector('#notice');
 const form = document.querySelector('#entry');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const actions = [
+const actions = pingOnly ? [['ping','Проверка подключения']] : [
   ['note','Быстрая заметка'],['incident','Новое нарушение'],['task','Новая задача'],
   ['communication','Передать замечание'],['check','Результат проверки'],['metric','Измерение'],
   ['audit','Первичный аудит / уточнение'],['task_update','Изменить задачу'],
@@ -27,6 +28,7 @@ function render(){
   submit.classList.remove('hidden');
   submit.textContent = 'Подтвердить';
   let html = '';
+  if(action==='ping'){html='<p class="hint">Отправится только тестовый сигнал без рабочих данных.</p>';submit.textContent='Проверить Mini App'}
   if(action==='note') html = choice('category','Категория',[['observation','Наблюдение'],['problem','Проблема'],['idea','Идея'],['reminder','Напоминание'],['decision','Рабочее решение'],['proposal','Предложение руководству'],['personal','Личная заметка']])+field('text','Текст','textarea','required maxlength="2000"');
   if(action==='incident') html = choice('category','Категория',[['other','Другое'],['reserves','Резервы'],['movements_in','Входящие перемещения'],['movements_out','Исходящие перемещения'],['receipts','Приёмка'],['stock','Склад']])+field('description','Наблюдаемый факт','textarea','required maxlength="2000"')+`<div class="grid">${choice('severity','Критичность',severity)}${choice('origin','Происхождение',origin)}</div>`+`<div class="grid">${field('quantity','Количество','number','min="0" step="any"')}${field('unit','Единица измерения','text','placeholder="шт."')}</div>`;
   if(action==='task') html = field('title','Название задачи','text','required maxlength="200"')+choice('priority','Приоритет',[['P2','P2 · ближайшие смены'],['P1','P1 · текущая смена'],['P0','P0 · срочно'],['P3','P3 · наблюдение']])+field('due_at','Срок, если есть','datetime-local');
@@ -75,7 +77,7 @@ form.addEventListener('submit',event=>{
 async function init(){
   if(insideTelegram){tg.ready();tg.expand()}
   actionSelect.innerHTML=actions.map(([key,title])=>`<option value="${key}">${escapeHtml(title)}</option>`).join('');
-  try{const response=await fetch('./schema.json');if(!response.ok)throw Error('Не удалось загрузить список проверок');schema=await response.json();render();notice.textContent=insideTelegram?'Данные попадут в локальную базу после подтверждения в Telegram.':'Предпросмотр. Для отправки откройте форму кнопкой в личном чате бота.'}
+  try{const response=await fetch('./schema.json');if(!response.ok)throw Error('Не удалось загрузить список проверок');schema=await response.json();render();notice.textContent=pingOnly?'Проверка связи с ботом. Рабочие данные не отправляются.':insideTelegram?'Данные попадут в локальную базу после подтверждения в Telegram.':'Предпросмотр. Для отправки откройте форму кнопкой в личном чате бота.'}
   catch(error){notice.textContent=error.message;submit.disabled=true}
 }
 actionSelect.addEventListener('change',render);
