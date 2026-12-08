@@ -159,13 +159,14 @@ async function showInventory(group='all',search='',page=1){
     if(requestId===inventoryRequest)box.innerHTML=`<div class="guide-card"><strong>Нет связи</strong><p>${escapeHtml(error.message)}</p></div>`;
   }
 }
+const comparisonScopes=new Map();
 async function showInventoryDetail(lineId){
   if(!liveMode)return;
   const requestId=++inventoryRequest;
   const box=document.querySelector('#inventory-live');
   box.innerHTML='<p class="hint">Загружаем карточку…</p>';
   try{
-    const data=await liveRequest('./api/inventory/detail',{line_id:lineId});
+    const data=await liveRequest('./api/inventory/detail',{line_id:lineId,scope:comparisonScopes.get(lineId)||''});
     if(requestId!==inventoryRequest)return;
     const line=data.line;
     const sources={self:'Проверил лично',staff_report:'Сообщил сотрудник',unspecified:'Источник не указан'};
@@ -182,7 +183,12 @@ async function showInventoryDetail(lineId){
     const barcodeButton=line.barcode?'':`<button type="button" data-bind-barcode="${Number(line.id)}">Указать штрихкод</button>`;
     const linked=canLink?`<button type="button" data-incident-task="${Number(data.incident.id)}" data-task-title="${escapeHtml(('Разобрать расхождение · '+(line.label||line.product_key)).slice(0,200))}">Создать задачу</button>
       <button type="button" data-incident-communication="${Number(data.incident.id)}">Передать замечание</button>`:'';
-    box.innerHTML=`<button type="button" class="back-button" data-back-list>← К списку</button><article class="item-card"><div class="item-head"><strong>${line.list_number?'№'+escapeHtml(line.list_number)+' · ':''}${escapeHtml(line.product_key)}${line.batch_code?' · '+escapeHtml(line.batch_code):''}</strong><span>${escapeHtml(inventoryStatus[line.status]||line.status)}</span></div><p>${line.label&&line.label!==line.product_key?escapeHtml(line.label)+' · ':''}${line.barcode?'Штрихкод: '+escapeHtml(line.barcode)+' · ':''}Зона: ${escapeHtml(line.zone||'не указана')}</p><p>База: ${line.expected_qty==null?'неизвестна':escapeHtml(line.expected_qty)}${baseSource} · Факт из файла: ${line.source_actual_qty==null?'не указан':escapeHtml(line.source_actual_qty)}${line.checked_at?' · Последняя проверка: '+escapeHtml(line.actual_qty):''}</p><p>Источник: импорт ${escapeHtml(data.session.imported_at)}, строка ${escapeHtml(line.source_row)}</p>${line.expiry_date?`<p>Срок годности: ${escapeHtml(line.expiry_date)}</p>`:''}${line.risk_reason?`<p class="item-note">Почему проверить: ${escapeHtml(line.risk_reason)}</p>`:''}${data.incident?`<p>Отклонение №${Number(data.incident.id)}: ${escapeHtml(data.incident.status)}. ${data.tasks.length?'Связанные задачи: '+data.tasks.map(task=>'№'+Number(task.id)+' ('+escapeHtml(task.status)+')').join(', '):''}</p>`:''}<div class="page-actions">${matchButton}<button type="button" data-check-id="${Number(line.id)}" data-expected="${line.expected_qty==null?'':escapeHtml(line.expected_qty)}">Внести факт</button>${barcodeButton}${linked}${next?`<button type="button" data-detail-id="${Number(next)}">Следующая позиция</button>`:''}</div></article><div class="section-head"><h2>История проверок</h2></div>${checks||'<div class="guide-card"><p>Пока нет подтверждённых физических проверок. Значение из файла показано отдельно.</p></div>'}`;
+    box.innerHTML=`<button type="button" class="back-button" data-back-list>← К списку</button><article class="item-card"><div class="item-head"><strong>${line.list_number?'№'+escapeHtml(line.list_number)+' · ':''}${escapeHtml(line.product_key)}${line.batch_code?' · '+escapeHtml(line.batch_code):''}</strong><span>${escapeHtml(inventoryStatus[line.status]||line.status)}</span></div><p>${line.label&&line.label!==line.product_key?escapeHtml(line.label)+' · ':''}${line.barcode?'Штрихкод: '+escapeHtml(line.barcode)+' · ':''}Зона: ${escapeHtml(line.zone||'не указана')}</p><p>База: ${line.expected_qty==null?'неизвестна':escapeHtml(line.expected_qty)}${baseSource} · Факт из файла: ${line.source_actual_qty==null?'не указан':escapeHtml(line.source_actual_qty)}${line.checked_at?' · Последняя проверка: '+escapeHtml(line.actual_qty):''}</p><p>Источник: импорт ${escapeHtml(data.session.imported_at)}, строка ${escapeHtml(line.source_row)}</p>${line.expiry_date?`<p>Срок годности: ${escapeHtml(line.expiry_date)}</p>`:''}${line.risk_reason?`<p class="item-note">Почему проверить: ${escapeHtml(line.risk_reason)}</p>`:''}${data.incident?`<p>Отклонение №${Number(data.incident.id)}: ${escapeHtml(data.incident.status)}. ${data.tasks.length?'Связанные задачи: '+data.tasks.map(task=>'№'+Number(task.id)+' ('+escapeHtml(task.status)+')').join(', '):''}</p>`:''}<div class="page-actions">${matchButton}<button type="button" data-check-id="${Number(line.id)}" data-expected="${line.expected_qty==null?'':escapeHtml(line.expected_qty)}">Внести факт</button>${barcodeButton}${linked}${next?`<button type="button" data-detail-id="${Number(next)}">Следующая позиция</button>`:''}</div></article>${renderReconciliation(data.reconciliation,escapeHtml)}<div class="section-head"><h2>История проверок</h2></div>${checks||'<div class="guide-card"><p>Пока нет подтверждённых физических проверок. Значение из файла показано отдельно.</p></div>'}`;
+    const scopeSelect=box.querySelector('[data-reconciliation-scope]');
+    if(scopeSelect)scopeSelect.onchange=()=>{
+      comparisonScopes.set(lineId,scopeSelect.value);
+      showInventoryDetail(lineId);
+    };
   }catch(error){
     if(requestId===inventoryRequest)box.innerHTML=`<div class="guide-card"><strong>Не удалось открыть карточку</strong><p>${escapeHtml(error.message)}</p><button type="button" data-back-list>К списку</button></div>`;
   }
@@ -249,7 +255,7 @@ async function prepareReviewedScan(file){
   finally{submit.disabled=false}
 }
 
-async function importFile(sheetName='',headerRow=0){
+async function importFile(sheetName='',headerRow=0,scopeValue=''){
   const selected=reviewedScan||form.elements.namedItem('file')?.files?.[0];
   if(!selected)throw Error('Выберите файл ревизии');
   if(!uploadPreview){
@@ -259,8 +265,9 @@ async function importFile(sheetName='',headerRow=0){
     if(!previewBox?.isConnected||selected!==(reviewedScan||form.elements.namedItem('file')?.files?.[0]))return;
     uploadPreview={...preview,sourceFile:selected};
     const labels={list_number:'№',product_id:'Товар / артикул',barcode:'Штрихкод',batch_code:'Партия / серия',label:'Наименование',brand:'Бренд',quantity:'База',actual_qty:'Факт',source_variance:'Отклонение',minor_damage:'Незнач. порча',major_damage:'Знач. порча',unit:'Единица',expiry_date:'Срок годности',zone:'Зона'};
-    previewBox.innerHTML=`<div class="guide-card"><strong>Предпросмотр: около ${preview.estimated_rows} строк</strong><p>Проверьте лист, строку заголовков и колонки.</p></div>${choice('sheet_name','Лист',preview.sheets.map(x=>[x,x]))}${field('header_row','Строка заголовков','number',`min="1" max="100" value="${preview.header_row}"`)}${Object.entries(labels).map(([key,label])=>choice('map_'+key,label,[['','— нет —'],...preview.headers.map(x=>[x,x])])).join('')}`;
+    previewBox.innerHTML=`<div class="guide-card"><strong>Предпросмотр: около ${preview.estimated_rows} строк</strong><p>${preview.mapping_source==='previous_inventory'?'Подставлены колонки из предыдущей ревизии. Проверьте перед сохранением.':'Проверьте лист, строку заголовков и колонки.'}</p></div>${choice('scope','Область склада',[['','Не указана'],...(preview.scopes||[]).map(scope=>[scope,scope])])}${choice('sheet_name','Лист',preview.sheets.map(x=>[x,x]))}${field('header_row','Строка заголовков','number',`min="1" max="100" value="${preview.header_row}"`)}${Object.entries(labels).map(([key,label])=>choice('map_'+key,label,[['','— нет —'],...preview.headers.map(x=>[x,x])])).join('')}`;
     form.elements.namedItem('sheet_name').value=preview.sheet_name;
+    if(scopeValue)form.elements.namedItem('scope').value=scopeValue;
     for(const [key,value] of Object.entries(preview.mapping)){
       const select=form.elements.namedItem('map_'+key);if(select)select.value=value;
     }
@@ -274,12 +281,12 @@ async function importFile(sheetName='',headerRow=0){
   }
   if(data.get('sheet_name')!==uploadPreview.sheet_name||Number(data.get('header_row'))!==uploadPreview.header_row){
     const sheet=String(data.get('sheet_name')||'');const row=Number(data.get('header_row')||0);
-    uploadPreview=null;return importFile(sheet,row);
+    uploadPreview=null;return importFile(sheet,row,String(data.get('scope')||''));
   }
   const mapping={};
   for(const [key,value] of data.entries())if(key.startsWith('map_')&&value)mapping[key.slice(4)]=value;
   const result=await liveRequest('./api/inventory/import',{token:uploadPreview.token,mapping,
-    header_row:Number(data.get('header_row')),sheet_name:data.get('sheet_name')});
+    header_row:Number(data.get('header_row')),sheet_name:data.get('sheet_name'),scope:data.get('scope')||''});
   uploadPreview=null;
   reviewedScan=null;
   currentInventory={sessionId:result.session_id,group:'all',search:'',page:1};

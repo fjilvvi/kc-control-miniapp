@@ -25,3 +25,7 @@
 #barcode-video{width:100%;max-height:300px;border-radius:12px;background:#111;object-fit:cover}
 #barcode-video[hidden],#stop-barcode-camera[hidden]{display:none}
 #today-list{margin-top:12px}
+.reconciliation{display:grid;gap:8px;margin:12px 0}
+.reconciliation summary{cursor:pointer;font-weight:650}
+.reconciliation-source{display:grid;gap:3px;padding:8px 0}
+.reconciliation-source small{color:var(--muted)}
