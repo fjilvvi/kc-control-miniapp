@@ -6,10 +6,10 @@
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='27' font-family='Arial' font-weight='bold' fill='white'%3EKC%3C/text%3E%3C/svg%3E">
   <title>KC Control · Telegram</title>
-  <link rel="stylesheet" href="./style.css?v=20261208-scan-review">
+  <link rel="stylesheet" href="./style.css?v=20261208-operations">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <script src="./scan-review.js?v=1" defer></script>
-  <script src="./app.js?v=20261208-scan-review" defer></script>
+  <script src="./app.js?v=20261208-operations" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -24,10 +24,21 @@
       <div class="hero"><span class="hero-kicker">БЫСТРЫЙ СТАРТ</span><h2>Что зафиксировать сейчас?</h2><p>Основные действия доступны в один тап.</p><button type="button" class="hero-button" data-action="inventory_check">Проверить товар <span aria-hidden="true">→</span></button></div>
       <div class="quick-grid" id="quick-actions"></div>
       <div class="inventory-spotlight"><div><span class="eyebrow">ТОВАРЫ</span><h2>Ревизия товаров</h2><p>Списки хранятся на домашнем компьютере. <span id="inventory-home-count">Откройте ревизию для просмотра.</span></p></div><div class="spotlight-actions"><button type="button" data-send-action="inventory_attention">Что проверить первым</button><button type="button" data-action="inventory_find">Найти позицию</button></div></div>
+      <div class="section-head"><h2>Документы</h2></div>
+      <div class="quick-grid">
+        <button class="quick-card" type="button" data-operation="deliveries"><span class="symbol" aria-hidden="true">⇢</span><span><strong>Поставки</strong><small>Ожидаемые накладные</small></span></button>
+        <button class="quick-card" type="button" data-operation="movements"><span class="symbol" aria-hidden="true">↗</span><span><strong>Перемещения</strong><small>Проверка реквизитов</small></span></button>
+      </div>
       <div class="section-head"><h2>Все действия</h2><p>Данные сохраняются на домашнем компьютере</p></div>
       <div class="action-list" id="action-list"></div>
     </section>
     <section id="inventory-view" class="view hidden"><div class="section-head"><span class="eyebrow">РЕВИЗИЯ</span><h2>Товары и проверки</h2><p>Найдите позицию и запишите результат проверки.</p></div><label class="field" id="inventory-session-label" hidden><span>Список ревизии</span><select id="inventory-session"></select></label><div id="inventory-live"></div><div class="quick-grid inventory-actions"><button class="quick-card" type="button" data-send-action="inventory_attention"><span class="symbol" aria-hidden="true">!</span><span><strong>Сначала проверить</strong><small>Позиции с объяснением риска</small></span></button><button class="quick-card" type="button" data-send-action="inventory_list"><span class="symbol" aria-hidden="true">▤</span><span><strong>Весь список</strong><small>Все позиции файла</small></span></button><button class="quick-card" type="button" data-send-action="inventory_pending"><span class="symbol" aria-hidden="true">◷</span><span><strong>Не проверено</strong><small>Включая выборочную проверку</small></span></button><button class="quick-card" type="button" data-send-action="inventory_errors"><span class="symbol" aria-hidden="true">◇</span><span><strong>Расхождения</strong><small>После физической проверки</small></span></button><button class="quick-card" type="button" data-action="inventory_find"><span class="symbol" aria-hidden="true">⌕</span><span><strong>Найти товар</strong><small>Название, бренд или №</small></span></button><button class="quick-card" type="button" data-action="inventory_check"><span class="symbol" aria-hidden="true">✓</span><span><strong>Внести факт</strong><small>Количество и время</small></span></button><button class="quick-card" type="button" data-action="import_help"><span class="symbol" aria-hidden="true">⇩</span><span><strong>Загрузить ревизию</strong><small>Выбрать файл</small></span></button><button class="quick-card" type="button" data-action="inventory_scan"><span class="symbol" aria-hidden="true">▧</span><span><strong>Распознать скан</strong><small>Фото или скан списка ревизии</small></span></button></div><p class="privacy-note">Список загружается с домашнего компьютера при защищённом подключении. Данные не сохраняются на телефоне.</p></section>
+    <section id="operations-view" class="view hidden">
+      <div class="page-actions"><button type="button" data-operation="deliveries">Поставки</button><button type="button" data-operation="movements">Перемещения</button></div>
+      <div class="section-head"><h2 id="operations-title"></h2></div>
+      <div id="operations-filters" class="page-actions"></div>
+      <div id="operations-list" aria-live="polite"></div>
+    </section>
     <section id="form-view" class="view hidden"><button id="back-home" class="back-button" type="button">← Назад</button><div class="form-heading"><span class="eyebrow">НОВАЯ ЗАПИСЬ</span><h2 id="action-title">Действие</h2><p id="action-subtitle">Проверьте данные перед отправкой.</p></div><label class="hidden">Действие<select id="action" aria-label="Действие"></select></label><form id="entry"><div id="fields"></div><button id="submit" type="submit">Подтвердить</button></form></section>
     <section id="guide-view" class="view hidden"><div class="section-head"><h2>Работа в KC Control</h2></div>
       <div class="guide-card"><strong>Ревизия товаров</strong><p>Выберите список или файл. Откройте карточку товара и внесите результат физической проверки.</p></div>

@@ -254,6 +254,62 @@ async function importFile(sheetName='',headerRow=0){
   render();showView('inventory');await loadInventoryState();
   notice.textContent=result.duplicate?'Список уже загружен.':`Ревизия создана: ${result.rows} позиций. Замечаний: ${result.warning_count||0}.`;
 }
+const operationGroups={
+  deliveries:[['all','Все'],['overdue','Просрочены'],['upcoming','Ожидаются'],['attention','Проверить даты'],['received','Приняты'],['unknown','Неизвестно']],
+  movements:[['all','Все'],['attention','Проверить'],['unknown','Нет данных'],['filled','Реквизиты есть']]
+};
+const movementFieldNames={sender:'отправитель',receiver:'получатель',comment:'комментарий'};
+let operationsRequest=0;
+
+function operationsCard(kind,item){
+  const labels=Object.fromEntries(operationGroups[kind]);
+  const date=kind==='deliveries'?item.supply_date:item.date;
+  const lines=kind==='deliveries'
+    ? [item.date_conflict?'В строках накладной указаны разные даты.':null]
+    : [['Пустые поля',item.missing],['Колонки отсутствуют',item.unknown],['Значения расходятся',item.conflicting]]
+      .filter(([,values])=>values.length).map(([label,values])=>label+': '+values.map(key=>movementFieldNames[key]).join(', '));
+  return `<article class="item-card"><div class="item-head"><strong>${escapeHtml(item.reference)}</strong>
+    <span>${escapeHtml(labels[item.group])}</span></div>
+    <p>${date?escapeHtml(date.split('-').reverse().join('.')):'Дата не указана'} · позиций: ${Number(item.line_count)}</p>
+    ${lines.filter(Boolean).map(line=>`<p class="item-note">${escapeHtml(line)}</p>`).join('')}</article>`;
+}
+
+async function showOperations(kind,group='all',page=1){
+  const requestId=++operationsRequest;
+  const box=document.querySelector('#operations-list');
+  const controls=document.querySelector('#operations-filters');
+  document.querySelector('#operations-title').textContent=kind==='deliveries'?'Поставки':'Исходящие перемещения';
+  box.textContent='Загружаем документы…';
+  controls.replaceChildren();
+  showView('operations');
+  try{
+    const data=await liveRequest('./api/operations',{kind,group,page});
+    if(requestId!==operationsRequest)return;
+    if(!data.batch){
+      box.innerHTML='<div class="guide-card"><strong>Выгрузки пока нет</strong><p>Загрузите разрешённую выгрузку этого типа на домашнем компьютере.</p></div>';
+      return;
+    }
+    const total=Object.values(data.counts).reduce((sum,count)=>sum+count,0);
+    for(const [key,label] of operationGroups[kind]){
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=`${label} · ${key==='all'?total:data.counts[key]||0}`;
+      button.setAttribute('aria-pressed',String(key===group));
+      button.onclick=()=>showOperations(kind,key);
+      controls.append(button);
+    }
+    const cards=data.rows.map(item=>operationsCard(kind,item)).join('');
+    const imported=new Date(data.batch.imported_at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+    box.innerHTML=`<p class="hint">Выгрузка №${Number(data.batch.id)} · ${escapeHtml(imported)} · ${data.batch.complete?'полная':'частичная'}</p>`
+      +(cards||'<div class="guide-card">В этой группе нет записей.</div>')
+      +`<div class="page-actions">${page>1?'<button type="button" data-operations-page="prev">← Назад</button>':''}
+        ${page*20<data.total?'<button type="button" data-operations-page="next">Далее →</button>':''}</div>`;
+    box.querySelectorAll('[data-operations-page]').forEach(button=>{
+      button.onclick=()=>showOperations(kind,group,page+(button.dataset.operationsPage==='next'?1:-1));
+    });
+  }catch(error){if(requestId===operationsRequest)box.textContent=error.message}
+}
+
 async function sendPayload(payload){
   const result=await liveRequest('./api/action',payload);
   if(payload.action==='inventory_check'){showView('inventory');await loadInventoryState()}
@@ -348,7 +404,7 @@ async function connectMiniApp(){
 }
 document.querySelector('#retry-connection').addEventListener('click',connectMiniApp);
 actionSelect.addEventListener('change',render);
-function showView(view){for(const id of ['home','inventory','form','guide'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
+function showView(view){for(const id of ['home','inventory','form','guide','operations'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
 let actionGeneration=0;
 async function openAction(key,line=null){
   const generation=++actionGeneration;
@@ -390,6 +446,8 @@ document.addEventListener('click',event=>{
   const paging=event.target.closest('[data-page]');if(paging){showInventory(currentInventory.group,currentInventory.search,currentInventory.page+(paging.dataset.page==='next'?1:-1));return}
   const command=event.target.closest('[data-send-action]');
   if(command&&liveMode){const groups={inventory_list:'all',inventory_attention:'attention',inventory_pending:'pending',inventory_errors:'error'};showView('inventory');showInventory(groups[command.dataset.sendAction]||'all','',1);return}
+  const operation=event.target.closest('[data-operation]');
+  if(operation&&liveMode){showOperations(operation.dataset.operation);return;}
   const action=event.target.closest('[data-action]');if(action&&liveMode)openAction(action.dataset.action)
 });
 document.querySelector('#back-home').addEventListener('click',()=>showView(previousView));
