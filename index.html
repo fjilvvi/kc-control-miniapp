@@ -6,11 +6,12 @@
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='27' font-family='Arial' font-weight='bold' fill='white'%3EKC%3C/text%3E%3C/svg%3E">
   <title>KC Control · Telegram</title>
-  <link rel="stylesheet" href="./style.css?v=20261208-reconciliation">
+  <link rel="stylesheet" href="./style.css?v=20261208-import-updates">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <script src="./scan-review.js?v=1" defer></script>
   <script src="./reconciliation.js?v=1" defer></script>
-  <script src="./app.js?v=20261208-reconciliation" defer></script>
+  <script src="./import-update.js?v=1" defer></script>
+  <script src="./app.js?v=20261208-import-updates" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -30,6 +31,7 @@
         <button class="quick-card" type="button" data-operation="deliveries"><span class="symbol" aria-hidden="true">⇢</span><span><strong>Поставки</strong><small>Ожидаемые накладные</small></span></button>
         <button class="quick-card" type="button" data-operation="movements"><span class="symbol" aria-hidden="true">↗</span><span><strong>Перемещения</strong><small>Проверка реквизитов</small></span></button>
       </div>
+      <div class="page-actions"><button type="button" data-open-updates>Изменения после выгрузок</button></div>
       <div class="section-head"><h2>Все действия</h2><p>Данные сохраняются на домашнем компьютере</p></div>
       <div class="action-list" id="action-list"></div>
     </section>
@@ -38,6 +40,10 @@
       <div class="section-head"><h2>Что делать сегодня</h2><p>Задачи смены и проверки по доступным данным.</p></div>
       <div class="page-actions"><button type="button" data-open-today>Обновить</button></div>
       <div id="today-list" aria-live="polite"></div>
+    </section>
+    <section id="updates-view" class="view hidden">
+      <div class="section-head"><h2>Изменения после выгрузок</h2></div>
+      <div id="update-list" aria-live="polite"></div>
     </section>
     <section id="operations-view" class="view hidden">
       <div class="page-actions"><button type="button" data-operation="deliveries">Поставки</button><button type="button" data-operation="movements">Перемещения</button></div>

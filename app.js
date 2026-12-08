@@ -199,11 +199,12 @@ sessionSelect.addEventListener('change',()=>{
   showInventory('all','',1);
 });
 
-async function loadInventoryState(state=null){
+async function loadInventoryState(state=null, preferAttention=false){
   try{
     state ||= await liveRequest('./api/state');
     const item=state.inventory.find(session=>session.id===currentInventory.sessionId)||state.inventory[0];
     currentInventory.sessionId=item?.id||null;
+    if(preferAttention&&item?.counts.attention)currentInventory.group='attention';
     sessionSelect.innerHTML=state.inventory.map(session=>
       `<option value="${Number(session.id)}">№${Number(session.id)} · ${escapeHtml(session.title)} · строк: ${Number(session.total)}</option>`
     ).join('');
@@ -215,6 +216,7 @@ async function loadInventoryState(state=null){
       : 'Списков пока нет';
     await showInventory(currentInventory.group,currentInventory.search,currentInventory.page);
     notice.textContent='Данные подключены. Действия сохраняются без выхода из Mini App.';
+    return item;
   }catch(error){notice.textContent=error.message}
 }
 async function uploadRequest(path, body){
@@ -290,8 +292,9 @@ async function importFile(sheetName='',headerRow=0,scopeValue=''){
   uploadPreview=null;
   reviewedScan=null;
   currentInventory={sessionId:result.session_id,group:'all',search:'',page:1};
-  render();showView('inventory');await loadInventoryState();
-  notice.textContent=result.duplicate?'Список уже загружен.':`Ревизия создана: ${result.rows} позиций. Замечаний: ${result.warning_count||0}.`;
+  render();showView('inventory');const item=await loadInventoryState(null,true);
+  const review=item?.counts?.attention||0;
+  notice.textContent=result.duplicate?'Список уже загружен.':`Ревизия создана: ${result.rows} позиций. Сначала проверить: ${review}. Замечаний к файлу: ${result.warning_count||0}.`;
 }
 const operationGroups={
   deliveries:[['all','Все'],['overdue','Просрочены'],['upcoming','Ожидаются'],['attention','Проверить даты'],['received','Приняты'],['unknown','Неизвестно']],
@@ -426,13 +429,58 @@ async function lookupBarcode(code){
       ).join('');
 }
 
+let updateRequest=0;
+
+async function showUpdatesIndex(){
+  const requestId=++updateRequest;
+  const box=document.querySelector('#update-list');
+  box.textContent='Загружаем последние выгрузки…';
+  showView('updates');
+  try{
+    const data=await liveRequest('./api/import-updates');
+    if(requestId!==updateRequest)return;
+    box.innerHTML=data.rows.map(item=>{
+      const note=updateRollup(item.counts) || (item.counts.missing ? `Не найдены: ${item.counts.missing}` : 'Новых проверок по правилам нет');
+      const date=new Date(item.imported_at).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+      return `<article class="item-card"><div class="item-head"><strong>${escapeHtml(item.title)}</strong><span>№${Number(item.batch_id)}</span></div>
+        <p>${escapeHtml(date)} · ${escapeHtml(item.scope==='all'?'Общая область':item.scope)}</p><p>${escapeHtml(note)}</p>
+        <button type="button" class="back-button" data-update-batch="${Number(item.batch_id)}">Открыть изменения</button></article>`;
+    }).join('')||'<div class="guide-card">Выгрузок пока нет.</div>';
+    for(const button of box.querySelectorAll('[data-update-batch]')){
+      button.onclick=()=>showUpdateDetails(Number(button.dataset.updateBatch));
+    }
+  }catch(error){if(requestId===updateRequest)box.textContent=error.message}
+}
+
+async function showUpdateDetails(id,group='review',page=1){
+  const requestId=++updateRequest;
+  const box=document.querySelector('#update-list');
+  box.textContent='Собираем изменения…';
+  try{
+    const data=await liveRequest(`./api/import-updates/${id}`,{group,page});
+    if(requestId!==updateRequest)return;
+    box.innerHTML=`<button type="button" class="back-button" data-updates-index>← К выгрузкам</button>
+      <h3>${escapeHtml(data.title)}</h3>`+renderUpdateDetails(data,escapeHtml);
+    box.querySelector('[data-updates-index]').onclick=showUpdatesIndex;
+    for(const button of box.querySelectorAll('[data-update-group]')){
+      button.onclick=()=>showUpdateDetails(id,button.dataset.updateGroup);
+    }
+    for(const button of box.querySelectorAll('[data-update-page]')){
+      button.onclick=()=>showUpdateDetails(id,group,page+(button.dataset.updatePage==='next'?1:-1));
+    }
+    for(const button of box.querySelectorAll('[data-update-incident]')){
+      button.onclick=()=>openAction('incident_update',null,{id:Number(button.dataset.updateIncident)});
+    }
+  }catch(error){if(requestId===updateRequest)box.textContent=error.message}
+}
+
 async function showToday(){
   const box=document.querySelector('#today-list');
   box.textContent='Собираем очередь…';
   showView('today');
   try{
     const data=await liveRequest('./api/today');
-    const actions={task:'Открыть задачу',inventory:'Проверить товар',incident:'Открыть отклонение',deliveries:'Открыть поставки',movements:'Открыть перемещения'};
+    const actions={task:'Открыть задачу',inventory:'Проверить товар',incident:'Открыть отклонение',deliveries:'Открыть поставки',movements:'Открыть перемещения',import_updates:'Посмотреть изменения'};
     box.innerHTML=data.rows.map((item,index)=>
       `<article class="item-card"><div class="item-head"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.priority)}</span></div>
         <p>${escapeHtml(item.reason)}</p><button class="back-button" type="button" data-today-item="${index}">${actions[item.kind]}</button></article>`
@@ -443,6 +491,7 @@ async function showToday(){
         if(item.kind==='inventory'){showView('inventory');showInventoryDetail(item.id)}
         else if(item.kind==='task'){openAction('task_update',null,{id:item.id})}
         else if(item.kind==='incident'){openAction('incident_update',null,{id:item.id})}
+        else if(item.kind==='import_updates'){showUpdatesIndex()}
         else showOperations(item.kind,item.group);
       };
     }
@@ -553,12 +602,12 @@ async function connectMiniApp(){
 }
 document.querySelector('#retry-connection').addEventListener('click',connectMiniApp);
 actionSelect.addEventListener('change',render);
-function showView(view){if(view!=='form')stopBarcodeCamera();for(const id of ['home','inventory','form','guide','operations','today'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
+function showView(view){if(view!=='form')stopBarcodeCamera();for(const id of ['home','inventory','form','guide','operations','today','updates'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
 let actionGeneration=0;
 async function openAction(key,line=null,preset={}){
   stopBarcodeCamera();
   const generation=++actionGeneration;
-  previousView=['inventory','today','operations'].find(view=>!document.querySelector(`#${view}-view`).classList.contains('hidden'))||'home';
+  previousView=['inventory','today','operations','updates'].find(view=>!document.querySelector(`#${view}-view`).classList.contains('hidden'))||'home';
   if(key==='import_help'){uploadPreview=null;reviewedScan=null;}
   if(key==='inventory_bind_barcode'&&!actionSelect.querySelector('option[value="inventory_bind_barcode"]')){
     actionSelect.add(new Option('Указать штрихкод',key));
@@ -613,6 +662,7 @@ async function openAction(key,line=null,preset={}){
   }
 }
 document.addEventListener('click',event=>{
+  if(event.target.closest('[data-open-updates]')&&liveMode){showUpdatesIndex();return}
   if(event.target.closest('[data-open-today]')&&liveMode){showToday();return}
   const bindBarcode=event.target.closest('[data-bind-barcode]');
   if(bindBarcode){openAction('inventory_bind_barcode',null,{line_id:bindBarcode.dataset.bindBarcode});return}
