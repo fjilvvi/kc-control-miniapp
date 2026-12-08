@@ -8,15 +8,21 @@
   <title>KC Control · Telegram</title>
   <link rel="stylesheet" href="./style.css">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="./app.js?v=20261208-inventory-search" defer></script>
+  <script src="./app.js?v=20261208-mobile-2" defer></script>
 </head>
 <body>
   <main class="shell">
-    <header><span class="brand">KC</span><div><h1>KC Control</h1><p>Быстрый ввод со склада</p></div></header>
+    <header class="app-header"><div><span class="eyebrow">РАБОЧИЙ ПУЛЬТ</span><h1>KC Control</h1><p>Фиксируйте факты прямо на складе</p></div><span class="brand" aria-hidden="true">KC</span></header>
     <div id="notice" class="notice" role="status">Загрузка…</div>
-    <label class="field">Действие<select id="action" aria-label="Действие"></select></label>
-    <form id="entry"><div id="fields"></div><button id="submit" type="submit">Подтвердить</button></form>
-    <footer>Вводите только сведения, разрешённые для передачи через Telegram. Форма отправляет их в личный чат бота. Для просмотра записей используйте команды бота.</footer>
+    <section id="home-view" class="view">
+      <div class="hero"><span class="hero-kicker">БЫСТРЫЙ СТАРТ</span><h2>Что зафиксировать сейчас?</h2><p>Основные действия доступны в один тап.</p><button type="button" class="hero-button" data-action="inventory_check">Проверить товар <span aria-hidden="true">→</span></button></div>
+      <div class="quick-grid" id="quick-actions"></div>
+      <div class="section-head"><h2>Все действия</h2><p>Данные сохраняются на домашнем компьютере</p></div>
+      <div class="action-list" id="action-list"></div>
+    </section>
+    <section id="form-view" class="view hidden"><button id="back-home" class="back-button" type="button">← На главную</button><div class="form-heading"><span class="eyebrow">НОВАЯ ЗАПИСЬ</span><h2 id="action-title">Действие</h2><p id="action-subtitle">Проверьте данные перед отправкой.</p></div><label class="hidden">Действие<select id="action" aria-label="Действие"></select></label><form id="entry"><div id="fields"></div><button id="submit" type="submit">Подтвердить</button></form></section>
+    <section id="guide-view" class="view hidden"><div class="section-head"><h2>Работа через бота</h2><p>Списки и результаты доступны в личном чате</p></div><div class="guide-card"><strong>Задачи</strong><p><code>/tasks</code> — список. Нажмите «Назначить» и выберите сотрудника.</p></div><div class="guide-card"><strong>Сотрудники</strong><p><code>/employees</code> — справочник. Используйте рабочие обозначения и роли.</p></div><div class="guide-card"><strong>Ревизия товаров</strong><p><code>/inventory_find название</code> — найдите позицию. В форме проверки укажите её внутренний ID.</p></div><div class="guide-card"><strong>Сводка и отчёты</strong><p><code>/status</code>, <code>/report</code>, <code>/week</code>.</p></div><p class="privacy-note">Формы передаются через Telegram боту на вашем компьютере. Отправляйте только разрешённые сведения.</p></section>
+    <nav class="bottom-nav" aria-label="Разделы"><button type="button" data-view="home" class="active"><span aria-hidden="true">⌂</span>Главная</button><button type="button" data-view="actions"><span aria-hidden="true">＋</span>Действия</button><button type="button" data-view="guide"><span aria-hidden="true">☷</span>Справка</button></nav>
   </main>
 </body>
 </html>
