@@ -7,6 +7,7 @@ const notice = document.querySelector('#notice');
 const form = document.querySelector('#entry');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 let liveMode = false;
+let staffMode = false;
 let currentInventory = {sessionId:null,group:'attention',search:'',page:1};
 let inventoryRequest = 0;
 let visibleInventoryIds=[];
@@ -721,6 +722,7 @@ async function sendPayload(payload){
     await showInventoryDetail(Number(payload.line_id));
   }
   if(payload.action==='task'&&payload.incident_id)await showToday();
+  if(payload.action==='employee_add'&&previousView==='team')await showTeam();
   notice.textContent=result.message;
   if(draftVault&&DRAFT_FIELDS[payload.action]){
     lockDraftForm(false);
@@ -874,6 +876,16 @@ async function connectMiniApp(){
       throw Error('Это старый адрес KC Control. Закройте окно, отправьте боту /start и нажмите «Открыть KC Control» в новом сообщении.');
     }
     if(!initData)throw Error('Закройте это окно и откройте KC Control синей кнопкой меню Telegram.');
+    const access=await liveRequest('./api/access',{},options.signal);
+    if(access.role==='staff'){
+      staffMode=true;
+      gate.classList.add('hidden');
+      notice.textContent='';
+      showView('staff');
+      await showStaffTasks();
+      return;
+    }
+    document.querySelector('[data-open-team]').hidden=!access.team;
     const state=await liveRequest('./api/state');
     const response=await fetch('./schema.json',options);
     if(!response.ok)throw Error('Не удалось загрузить список проверок');
@@ -894,14 +906,14 @@ async function connectMiniApp(){
 }
 document.querySelector('#retry-connection').addEventListener('click',connectMiniApp);
 actionSelect.addEventListener('change',render);
-function showView(view){if(view!=='form')stopBarcodeCamera();for(const id of ['home','inventory','form','guide','operations','today','updates','drafts'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
+function showView(view){if(view!=='form')stopBarcodeCamera();for(const id of ['home','inventory','form','guide','operations','today','updates','drafts','team','staff'])document.querySelector(`#${id}-view`).classList.toggle('hidden',id!==view);document.querySelectorAll('.bottom-nav button').forEach(button=>button.classList.toggle('active',button.dataset.view===view));window.scrollTo({top:0,behavior:'instant'})}
 let actionGeneration=0;
 async function openAction(key,line=null,preset={},options={}){
   stopBarcodeCamera();
   activeDraft=null;
   draftStatus(DRAFT_FIELDS[key]&&!draftVault?'Черновики в этом сеансе недоступны.':'');
   const generation=++actionGeneration;
-  previousView=['inventory','today','operations','updates','drafts'].find(view=>!document.querySelector(`#${view}-view`).classList.contains('hidden'))||'home';
+  previousView=['inventory','today','operations','updates','drafts','team'].find(view=>!document.querySelector(`#${view}-view`).classList.contains('hidden'))||'home';
   if(key==='import_help'){uploadPreview=null;reviewedScan=null;}
   const contextualTitles={inventory_bind_barcode:'Указать штрихкод',
     inventory_schedule_recheck:'Повторная проверка',inventory_confirm_recheck:'Подтверждение устранения'};
@@ -958,6 +970,9 @@ async function openAction(key,line=null,preset={},options={}){
   }
 }
 document.addEventListener('click',event=>{
+  if(event.target.closest('[data-open-team]')&&liveMode){showTeam();return}
+  if(event.target.closest('[data-team-home]')&&liveMode){showView('home');return}
+  if(event.target.closest('[data-staff-refresh]')&&staffMode){showStaffTasks();return}
   if(event.target.closest('[data-open-drafts]')&&liveMode){showDrafts();return}
   if(event.target.closest('[data-open-updates]')&&liveMode){showUpdatesIndex();return}
   if(event.target.closest('[data-open-today]')&&liveMode){showToday();return}

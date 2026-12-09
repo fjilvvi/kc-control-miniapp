@@ -9,7 +9,7 @@
 @media(max-width:390px){.grid{grid-template-columns:1fr}.hero{padding:20px}.shell{padding-left:14px;padding-right:14px}}@media(prefers-reduced-motion:no-preference){.quick-card,.list-action,.hero-button{transition:transform .15s ease,border-color .15s ease}.quick-card:active,.list-action:active,.hero-button:active{transform:scale(.985)}}
 
 .summary-result{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.55}
-#inventory-session-label[hidden],#scan-page[hidden]{display:none}
+#inventory-session-label[hidden],#scan-page[hidden],[data-open-team][hidden]{display:none}
 #inventory-session-label{margin-bottom:14px}
 #inventory-session{min-width:0;width:100%}
 #scan-review .section{margin-top:14px}
