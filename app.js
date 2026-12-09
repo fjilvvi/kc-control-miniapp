@@ -871,7 +871,7 @@ async function connectMiniApp(){
     const options={cache:'no-store',signal:AbortSignal.timeout(8000)};
     const health=await fetch('./api/health',options);
     if(!health.ok||(await health.json()).live!==true){
-      throw Error('Эта ссылка ведёт на страницу подключения. Для работы нужен частный адрес Mini App.');
+      throw Error('Это старый адрес KC Control. Закройте окно, отправьте боту /start и нажмите «Открыть KC Control» в новом сообщении.');
     }
     if(!initData)throw Error('Закройте это окно и откройте KC Control синей кнопкой меню Telegram.');
     const state=await liveRequest('./api/state');
